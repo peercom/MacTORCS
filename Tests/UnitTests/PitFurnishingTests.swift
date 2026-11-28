@@ -33,8 +33,14 @@ final class PitFurnishingTests: XCTestCase {
         for pose in PitFurnishing.Pose.allCases {
             var g = GeneratedGeometry()
             PitFurnishing.figure(&g, in: ground, pose: pose, colourway: 2, height: 1.8)
-            XCTAssertEqual(g.positions.map(\.z).min()!, 0, accuracy: 0.005, "\(pose) stands on the ground")
             let top = g.positions.map(\.z).max()!
+            if pose == .seated {
+                // On a stool seventy-odd centimetres up, feet on its rail.
+                XCTAssertEqual(g.positions.map(\.z).min()!, 0.32, accuracy: 0.01)
+                XCTAssertGreaterThan(top, 1.65); XCTAssertLessThan(top, 1.8)
+                continue
+            }
+            XCTAssertEqual(g.positions.map(\.z).min()!, 0, accuracy: 0.005, "\(pose) stands on the ground")
             if pose == .crouching {
                 XCTAssertGreaterThan(top, 1.0); XCTAssertLessThan(top, 1.35)
             } else {
@@ -178,6 +184,27 @@ final class PitFurnishingTests: XCTestCase {
         // what is against the back wall: that is where the car comes in.
         let bay = room.bays[1], middle = (bay.lowerBound + bay.upperBound) / 2
         XCTAssertFalse(kit.positions.contains { abs($0.x - middle) < 1.0 && $0.y < -room.back - 1.2 })
+    }
+
+    func testAGarageOfTwoBaysIsFurnishedToo() throws {
+        // Eleven metres: two bays, the car's and one for everything else.
+        let floor: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(11, 0, 0), SIMD3(11, 7, 0), SIMD3(0, 7, 0)]
+        let l = try XCTUnwrap(PitGeneration.Layout(PitGeneration.Garage(floor: floor), number: 1, parameters: .init()))
+        let room = try XCTUnwrap(l.room)
+        XCTAssertEqual(room.bays.count, 2); XCTAssertEqual(room.open, [0, 1])
+        let contents = PitFurnishing.furnish(room, in: l.frame, number: 1)
+        XCTAssertGreaterThan(contents.crew.triangleCount, 4 * 250)
+        XCTAssertGreaterThan(contents.kit.triangleCount, 1000)
+        for g in [contents.crew, contents.kit] {
+            XCTAssertGreaterThan(g.positions.map(\.x).min()!, room.left); XCTAssertLessThan(g.positions.map(\.x).max()!, room.right)
+            XCTAssertGreaterThan(g.positions.map(\.y).min()!, -room.front - 0.02); XCTAssertLessThan(g.positions.map(\.y).max()!, -room.back)
+        }
+        // Tyres and bench share a bay; the other is the car's and clear.
+        let car = [0, 1].first { k in
+            let middle = (room.bays[k].lowerBound + room.bays[k].upperBound) / 2
+            return !contents.kit.positions.contains { abs($0.x - middle) < 1.0 }
+        }
+        XCTAssertNotNil(car)
     }
 
     func testAGarageWithADoorPartRaisedHasALittleUnderIt() throws {

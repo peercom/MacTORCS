@@ -57,6 +57,29 @@ public enum PitFurnishing {
         return (SIMD2(Float(index % 4) / 4, 1 - Float(index / 4 + 1) / 4), SIMD2(0.25, 0.25))
     }
 
+    /// The parts of a timing stand's sheet, a team to a column as the
+    /// crew's is: the top of its roof, the board round the roof's edge,
+    /// the panels round its platform and the back of its desk, its row of
+    /// screens, the top of its desk, the tread plate of its floor, its
+    /// steelwork, and the underside of its roof.
+    public enum StandPart: CaseIterable, Sendable { case roof, fascia, skirt, screens, desk, plate, steel, ceiling }
+
+    /// Where a part of a timing stand is on its sheet.
+    public static func stand(_ part: StandPart, colourway: Int) -> Region {
+        let width = 1 / Float(colourways)
+        let column = Float(((colourway % colourways) + colourways) % colourways) * width
+        switch part {
+        case .roof: return (SIMD2(column, 0.80), SIMD2(width, 0.20))
+        case .fascia: return (SIMD2(column, 0.70), SIMD2(width, 0.10))
+        case .skirt: return (SIMD2(column, 0.50), SIMD2(width, 0.20))
+        case .screens: return (SIMD2(column, 0.30), SIMD2(width, 0.20))
+        case .desk: return (SIMD2(column, 0.20), SIMD2(width, 0.10))
+        case .plate: return (SIMD2(column, 0.10), SIMD2(width, 0.10))
+        case .steel: return (SIMD2(column, 0), SIMD2(width / 2, 0.10))
+        case .ceiling: return (SIMD2(column + width / 2, 0), SIMD2(width / 2, 0.10))
+        }
+    }
+
     /// A point of a region, a little inside its edge so that a neighbour's
     /// colour is not drawn in from across it.
     static func place(_ region: Region, _ s: Float, _ t: Float) -> SIMD2<Float> {
@@ -256,6 +279,8 @@ public enum PitFurnishing {
         case crouching
         /// Standing with both hands forward on a wheel gun.
         case ready
+        /// On a high stool, forearms on the desk in front.
+        case seated
     }
 
     /// A figure's joints, for one a metre eighty tall standing at the
@@ -301,6 +326,16 @@ public enum PitFurnishing {
             j.tip = [SIMD3(-0.055, 0.355, 1.05), SIMD3(0.055, 0.355, 1.05)]
             j.ankle = [SIMD3(-0.14, -0.04, 0.10), SIMD3(0.14, 0.06, 0.10)]
             j.knee = [SIMD3(-0.12, -0.005, 0.50), SIMD3(0.12, 0.055, 0.50)]
+        case .seated:
+            // The seat is seventy-two centimetres up; the feet are on its rail.
+            j.pelvis = SIMD3(0, -0.02, 0.86); j.chest = SIMD3(0, 0.04, 1.20); j.neck = SIMD3(0, 0.08, 1.42)
+            j.head = SIMD3(0, 0.105, 1.58)
+            j.knee = [SIMD3(-0.14, 0.40, 0.84), SIMD3(0.14, 0.40, 0.84)]
+            j.ankle = [SIMD3(-0.13, 0.36, 0.42), SIMD3(0.13, 0.36, 0.42)]
+            j.elbow = [SIMD3(-0.25, 0.21, 1.07), SIMD3(0.25, 0.21, 1.07)]
+            j.wrist = [SIMD3(-0.15, 0.45, 1.03), SIMD3(0.15, 0.45, 1.03)]
+            j.tip = [SIMD3(-0.11, 0.55, 1.03), SIMD3(0.11, 0.55, 1.03)]
+            j.splay = 0.05
         }
         return j
     }
@@ -340,9 +375,10 @@ public enum PitFurnishing {
             tube(&out, through: [hip, j.knee[side], j.ankle[side]].map(world),
                  radii: [0.102, 0.074, 0.062].map { SIMD2(repeating: $0 * scale) },
                  along: [1.0, 0.60, boot], facing: fore, sides: 6, region: leg)
-            // The boot, on the ground under the ankle and turned out.
+            // The boot, under the ankle and turned out: on the ground, or
+            // wherever a seated figure's foot is.
             let ankle = j.ankle[side]
-            let foot = Frame(origin: world(SIMD3(ankle.x, ankle.y, 0)), right: frame.right, front: fore, up: frame.up).turned(-sign * j.splay)
+            let foot = Frame(origin: world(SIMD3(ankle.x, ankle.y, ankle.z - 0.10)), right: frame.right, front: fore, up: frame.up).turned(-sign * j.splay)
             let sole: Region = (leg.origin, SIMD2(leg.size.x, leg.size.y * boot * 0.9))
             box(&out, in: foot, low: SIMD3(-0.052, -0.085, 0) * scale, high: SIMD3(0.052, 0.185, 0.105) * scale,
                 front: sole, back: sole, sides: sole, top: sole)
@@ -466,6 +502,72 @@ public enum PitFurnishing {
         box(&out, in: frame, low: SIMD3(-0.16, 0.30, 0.04), high: SIMD3(0.16, 0.40, 0.09), front: steel, back: steel, sides: steel, top: steel)
     }
 
+    // MARK: - The timing stand
+
+    /// How long a timing stand is along the wall, and how much of the wall
+    /// it and its roof take up: the fence along the wall leaves that open.
+    public static let standLength: Float = 4.0, standWindow: Float = 5.0
+
+    /// A team's stand at the pit wall: a platform against the lane side of
+    /// the wall, a desk over the wall's top with a row of screens on it, a
+    /// roof on four posts, a rail to the lane, steps at one end, and three
+    /// of the crew at the desk.
+    ///
+    /// The frame is at the foot of the wall's lane face in the middle of
+    /// the stand, `right` along the wall and `front` out into the lane.
+    /// The platform is high enough that somebody on a stool sees over the
+    /// wall; the back of the desk, in the team's colours, faces the track.
+    public static func timingStand(structure out: inout GeneratedGeometry, crew: inout GeneratedGeometry, in frame: Frame,
+                                   colourway: Int, seed: Int, wallHeight: Float, wallThickness: Float, manned: Bool = true) {
+        let half = standLength / 2, depth: Float = 1.5, floor: Float = 0.45
+        let desk = floor + 0.98, roof: Float = max(floor + 2.30, wallHeight + 1.6)
+        let steel = stand(.steel, colourway: colourway), skirt = stand(.skirt, colourway: colourway)
+        let plate = stand(.plate, colourway: colourway), fascia = stand(.fascia, colourway: colourway)
+        let back = -max(wallThickness, 0.2)
+        // The platform, and the steps up to it at the far end.
+        box(&out, in: frame, low: SIMD3(-half, 0, 0), high: SIMD3(half, depth, floor), front: skirt, sides: skirt, top: plate)
+        box(&out, in: frame, low: SIMD3(half, 0.25, 0), high: SIMD3(half + 0.32, 1.25, floor * 0.5), front: steel, back: steel, sides: steel, top: plate)
+        // The desk stands over the wall's top; its back is a board in the
+        // team's colours to the track, its top is the desk, and on it the
+        // screens face the crew.
+        box(&out, in: frame, low: SIMD3(-half + 0.15, back + 0.02, max(wallHeight, floor)), high: SIMD3(half - 0.15, 0.16, desk),
+            front: steel, back: skirt, sides: steel, top: stand(.desk, colourway: colourway))
+        // Their backs, to the track, are their dark casings: the frame's
+        // own strip of the screens' part.
+        let screens = stand(.screens, colourway: colourway)
+        let casing: Region = (screens.origin, SIMD2(screens.size.x, screens.size.y * 0.07))
+        box(&out, in: frame, low: SIMD3(-half + 0.35, back + 0.06, desk + 0.08), high: SIMD3(half - 0.35, back + 0.16, desk + 0.52),
+            front: screens, back: casing, sides: casing, top: casing)
+        // Four posts and the roof on them, a board round its edge.
+        for x in [-half + 0.05, half - 0.05] {
+            box(&out, in: frame, low: SIMD3(x - 0.035, back + 0.03, max(wallHeight, floor)), high: SIMD3(x + 0.035, back + 0.10, roof),
+                front: steel, back: steel, sides: steel)
+            box(&out, in: frame, low: SIMD3(x - 0.035, depth - 0.10, floor), high: SIMD3(x + 0.035, depth - 0.03, roof),
+                front: steel, back: steel, sides: steel)
+        }
+        box(&out, in: frame, low: SIMD3(-half - 0.25, back - 0.45, roof), high: SIMD3(half + 0.25, depth + 0.35, roof + 0.22),
+            front: fascia, back: fascia, sides: fascia, top: stand(.roof, colourway: colourway), bottom: stand(.ceiling, colourway: colourway))
+        // A rail to the lane and across the closed end, at the hand and
+        // at the knee.
+        for height in [floor + 1.0, floor + 0.52] {
+            let a = SIMD3(-half + 0.05, depth - 0.065, height), b = SIMD3(half - 0.05, depth - 0.065, height)
+            let c = SIMD3(-half + 0.05, 0.05, height)
+            tube(&out, through: [frame.point(b), frame.point(a), frame.point(c)],
+                 radii: Array(repeating: SIMD2(0.022, 0.022), count: 3), along: [0.1, 0.6, 0.9], facing: frame.up, sides: 5, region: steel)
+        }
+        // Three stools, and who sits on them: each at a screen, facing
+        // the track. One of the three, sometimes, is on his feet behind.
+        for (k, x) in [Float(-1.15), 0, 1.15].enumerated() {
+            let seatAt = frame.moved(SIMD3(x, 0.62, floor))
+            turned(&out, in: seatAt, profile: [(0, 0.03, 0.1), (0.68, 0.03, 0.7), (0.68, 0.17, 0.75), (0.74, 0.17, 0.9)], sides: 6, wall: steel, top: steel)
+            guard manned else { continue }
+            let stands = k == (seed % 3 + 3) % 3 && chance(seed, 300) < 0.5
+            let place = stands ? frame.moved(SIMD3(x, 1.05, floor)) : seatAt
+            figure(&crew, in: place.turned(.pi + (chance(seed, 310 + k) - 0.5) * 0.2), pose: stands ? .folded : .seated, colourway: colourway,
+                   height: 1.70 + chance(seed, 320 + k) * 0.16, look: (chance(seed, 330 + k) - 0.5) * 0.7)
+        }
+    }
+
     // MARK: - A garage's contents
 
     /// A number from 0 to 1 that is the same for the same garage and purpose.
@@ -475,10 +577,18 @@ public enum PitFurnishing {
         return Float(h & 0xFFFF) / 65_535
     }
 
+    /// The team a garage is: the first three garages the first team's, in
+    /// its colours, the next three the next's.
+    public static func colourway(number: Int) -> Int { (number / 3) % colourways }
+
     /// What one garage holds: its crew and its kit, each on its own sheet.
     public struct Contents: Sendable, Equatable {
         public var crew = GeneratedGeometry(), kit = GeneratedGeometry()
-        public var isEmpty: Bool { crew.isEmpty && kit.isEmpty }
+        /// The garage's timing stand at the pit wall, where there is one:
+        /// its structure, on the stands' sheet. Those who sit at it are
+        /// with the crew.
+        public var stand = GeneratedGeometry()
+        public var isEmpty: Bool { crew.isEmpty && kit.isEmpty && stand.isEmpty }
     }
 
     /// The room a garage's things stand in, in the garage's own front
@@ -510,7 +620,7 @@ public enum PitFurnishing {
     public static func furnish(_ room: Room, in frame: Frame, number: Int, crew: Bool = true) -> Contents {
         var contents = Contents()
         guard !room.bays.isEmpty, !room.open.isEmpty else { return contents }
-        let colourway = (number / 3) % colourways
+        let colourway = colourway(number: number)
         /// A frame on the floor at a place in the room, facing the lane.
         func stand(_ along: Float, _ out: Float, depth: Float = 0, turn: Float = 0) -> Frame {
             // On the floor's lowest edge under it: the back sinks in a little.
@@ -522,7 +632,7 @@ public enum PitFurnishing {
                    height: 1.70 + chance(number, purpose + 1) * 0.18, look: (chance(number, purpose + 2) - 0.5) * 0.9)
         }
         let flipped = chance(number, 1) < 0.5
-        let all = room.open.count == room.bays.count && room.bays.count >= 3
+        let all = room.open.count == room.bays.count && room.bays.count >= 2
         guard all else {
             // One door part raised: a little of the kit under it, and
             // sometimes somebody.
@@ -535,13 +645,19 @@ public enum PitFurnishing {
             if chance(number, 5) < 0.6 { person(middle - side * 0.2, room.front - 1.0, chance(number, 6) < 0.5 ? .folded : .standing, turn: 0, purpose: 50) }
             return contents
         }
-        let middleBay = room.bays.count / 2
-        let tyres = room.bays[flipped ? room.bays.count - 1 : 0], work = room.bays[flipped ? 0 : room.bays.count - 1]
-        let car = room.bays[middleBay]
-        // Toward the middle of the garage from each side bay.
+        // Three bays and more: the tyres to one side of the car's bay and
+        // the bench to the other. Two: the car in one, and tyres at the
+        // front of the other with the bench behind them.
+        let three = room.bays.count >= 3
+        let tyres = room.bays[flipped ? room.bays.count - 1 : 0]
+        let work = three ? room.bays[flipped ? 0 : room.bays.count - 1] : tyres
+        let car = three ? room.bays[room.bays.count / 2] : room.bays[flipped ? 0 : 1]
+        // Toward the car's bay from the tyres.
         let inward: Float = flipped ? -1 : 1
         let tyreMiddle = (tyres.lowerBound + tyres.upperBound) / 2, workMiddle = (work.lowerBound + work.upperBound) / 2
         let carMiddle = (car.lowerBound + car.upperBound) / 2
+        // Toward the garage's end wall from the working bay.
+        let outward: Float = workMiddle < carMiddle ? -1 : 1
 
         // Tyres: two rows of stacks inside the door, the sets for the next
         // stop in their blankets at the front.
@@ -555,25 +671,30 @@ public enum PitFurnishing {
                           count: row == 0 ? 4 : 3 + Int(chance(number, 140 + index) * 2), blanketed: row == 0)
             }
         }
-        // More against the back wall, bare.
-        for column in 0 ..< 4 where chance(number, 150 + column) < 0.7 {
-            tyreStack(&contents.kit, in: stand(tyreMiddle + (Float(column) - 1.5) * 0.74, room.back + 0.5, depth: 0.66, turn: chance(number, 160 + column) * 6),
-                      count: 4, blanketed: false)
+        // More against the back wall, bare, where the bench is not.
+        if three {
+            for column in 0 ..< 4 where chance(number, 150 + column) < 0.7 {
+                tyreStack(&contents.kit, in: stand(tyreMiddle + (Float(column) - 1.5) * 0.74, room.back + 0.5, depth: 0.66, turn: chance(number, 160 + column) * 6),
+                          count: 4, blanketed: false)
+            }
         }
-        // The bench along the back of the other side, and the cabinet out
-        // on the floor beside the car's bay.
-        bench(&contents.kit, in: stand(workMiddle, room.back + 0.34, depth: 0.6), units: 4, seed: number)
-        // The cabinet out on the floor, at the car's side of the working bay.
-        let cabinetAlong = (flipped ? work.upperBound : work.lowerBound) + (flipped ? -1 : 1) * 0.75, cabinetOut = room.front - 2.4
+        // The bench along the back of the working bay, and the cabinet out
+        // on the floor at the car's side of it.
+        bench(&contents.kit, in: stand(workMiddle, room.back + 0.34, depth: 0.6), units: three ? 4 : 3, seed: number)
+        let cabinetAlong = (outward > 0 ? work.lowerBound : work.upperBound) + outward * 0.75, cabinetOut = room.front - (three ? 2.4 : 2.7)
         cabinet(&contents.kit, in: stand(cabinetAlong, cabinetOut, depth: 0.46, turn: (chance(number, 7) - 0.5) * 0.5))
         // Gas for the guns, inside the outer pier of the working side; fuel
-        // beside it.
-        let corner = flipped ? work.lowerBound : work.upperBound
+        // beside it, or behind the tyres where they share the bay.
+        let corner = outward > 0 ? work.upperBound : work.lowerBound
         for k in 0 ..< 2 {
-            bottle(&contents.kit, in: stand(corner - inward * (0.18 + Float(k) * 0.26), room.front - 0.62, depth: 0.23))
+            bottle(&contents.kit, in: stand(corner - outward * (0.18 + Float(k) * 0.26), room.front - 0.62, depth: 0.23))
         }
-        drum(&contents.kit, in: stand(workMiddle + inward * 0.5, room.front - 1.15, depth: 0.58))
-        if chance(number, 8) < 0.6 { drum(&contents.kit, in: stand(workMiddle + inward * 1.15, room.front - 1.3, depth: 0.58)) }
+        if three {
+            drum(&contents.kit, in: stand(workMiddle + outward * 0.5, room.front - 1.15, depth: 0.58))
+            if chance(number, 8) < 0.6 { drum(&contents.kit, in: stand(workMiddle + outward * 1.15, room.front - 1.3, depth: 0.58)) }
+        } else {
+            drum(&contents.kit, in: stand(workMiddle + outward * 1.75, room.front - 3.0, depth: 0.58))
+        }
         // An extinguisher inside each pier of the car's bay, and the jack
         // lying ready at one side of it.
         extinguisher(&contents.kit, in: stand(car.lowerBound + 0.2, room.front - 0.28))
@@ -587,8 +708,10 @@ public enum PitFurnishing {
         person(carMiddle + inward * 0.35, room.front - 1.35, .akimbo, turn: 0.1 * inward, purpose: 210)
         person(tyreMiddle + inward * 0.1, room.front - 0.42, .crouching, turn: .pi, purpose: 220)
         person(carMiddle - inward * 0.9, room.front - 0.55, .ready, turn: 0, purpose: 230)
-        person(cabinetAlong + (flipped ? -1 : 1) * 0.85, cabinetOut + 0.2, .standing, turn: .pi * (1 + (flipped ? -0.3 : 0.3)), purpose: 240)
-        if chance(number, 9) < 0.6 { person(workMiddle - inward * 0.6, room.back + 1.2, .standing, turn: .pi, purpose: 250) }
+        if three {
+            person(cabinetAlong + outward * 0.85, cabinetOut + 0.2, .standing, turn: .pi * (1 + outward * 0.3), purpose: 240)
+        }
+        if !three || chance(number, 9) < 0.6 { person(workMiddle - outward * 0.6, room.back + 1.2, .standing, turn: .pi, purpose: 250) }
         return contents
     }
 }

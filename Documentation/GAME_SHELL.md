@@ -692,7 +692,11 @@ cell, and each thing shows its own:
   bay, and a **lever jack** lying ready beside it.
 
 The car's bay, the middle one, is kept clear. Which side has the tyres
-and which the bench changes from garage to garage.
+and which the bench changes from garage to garage. Where the stalls are
+short and a garage is two bays (Brondehach, Ruudskogen), one is the car's
+and the other has the tyres at its front and the bench behind them; as
+first made, such a garage in use had its doors up on two stacks and a
+cabinet.
 
 **The room.** Its floor is a set of its own (*garage-floor*): grey floor
 paint over concrete, worn through where feet and trolleys go, the black a
@@ -745,10 +749,12 @@ holds 60 with either build and starts in about three seconds with either
 the three sets were installed took 6.7 s while they were encoded.
 
 `--frame-cost` has two more switches: `--garage N` looks at the Nth
-garage from the lane in front of it (`--from METRES`, `--aside METRES`),
-and with it `--garage-plan` lists the row: each garage's length, how far
-it is to the next, how much the lane climbs along it, and how many
-triangles stand in the open ones.
+garage from the lane in front of it (`--from METRES`, `--aside METRES`;
+with `--outward`, from there out across the lane at the pit wall), and
+with it `--garage-plan` lists the row: each garage's length, how far it
+is to the next, how much the lane climbs along it, what lies between the
+road and the garages at each stall, and how many triangles stand in the
+open garages and at the wall.
 
 Not done: the crew stand where they are. Nobody comes out to a car that
 stops, changes its tyres or fills it; a pit stop is still the car alone
@@ -756,6 +762,76 @@ in its stall. Which garages are in use does not follow which cars are in
 the race: it is every third, beginning with the first. The helmets are
 all one shape. The figures are jointed tubes and read as people at the
 distance a pit lane is seen from, and as mannequins from a few metres.
+
+### The pit wall and the timing stands
+
+A pit wall is a border of the road whose style is a wall. Six circuits
+have one: E-Track 2 and 3, Wheel 1 and Michigan, painted with a sponsor's
+name, and Corkscrew and Brondehach, in guard rail. On them it was a box a
+metre high and nothing else. The other twelve part their pit lane from
+the road with a kerb, a strip of grass or a line, where a car may cross;
+a wall drawn there would be one the cars drive through, and they are left
+as they are.
+
+**Timing stands.** Each garage in use has its stand at the wall opposite
+its middle (`PitFurnishing.timingStand`, placed by
+`PitGeneration.standSite`): a platform against the lane side of the wall,
+high enough that somebody on a stool sees over it; a desk standing over
+the wall's top, its back a board in the team's colours to the track; a
+row of four screens on it, facing the crew; a roof on four posts with a
+board round its edge; a rail to the lane; steps at one end; three stools,
+and three of the crew on them at the screens, facing the track (a new way
+of sitting for the figures), one of whom is sometimes on his feet behind.
+It climbs with the wall where the lane climbs. A stand is two hundred and
+fifty triangles, drawn with its garage's contents and from as far.
+
+It is drawn from a sheet of its own (*pit-stand*), a team to a column as
+the crew's is: the roof from above in the team's colour with its name
+along it, the board round the roof's edge with three sponsors' names as
+blocks, pressed panels with a stripe of the trim, the four screens (two
+of times, one of a lap's traces, one of the circuit with the cars on it),
+the desk from above with its keyboards and papers, aluminium tread plate,
+galvanised steelwork and the white underside of the roof with its light.
+
+**The fence.** Along the top of the wall, from half a stall before the
+first garage to half a stall after the last, stands a debris fence a
+metre and a half high (`PitGeneration.fence`), open for five metres at
+each stand. It is one face, seen through and from both sides, a panel of
+its set (*debris-fence*) from post to post: welded mesh in squares, a
+rail along the top, two cables through it and one along the foot, half a
+post at each edge, galvanised. On E-Track 3 it is 172 triangles. A wall
+that is higher than a man's waist, which is Brondehach's two metres of
+fence on a rail, takes neither stand nor fence.
+
+Cost, on E-Track 3: seven stands of 248 triangles, the 172 of the fence,
+and twenty-one more of the crew, nine thousand triangles, all but the
+fence within two hundred metres only. One more draw to a garage in use
+and one for the fence.
+The stands and those at them cost nothing that could be measured. The
+fence does, and is the one thing here that does: it is seen through, and
+every pixel it covers is drawn twice. In one binary with the fence on
+and off by turns, on E-Track 3 from the start line, the frame was 6.98 ms
+without it and 7.20 with it looking down the road (that pair with the
+thicker wire it first had), 6.40 and 6.69 looking twenty degrees toward
+the wall, and 6.75 and about 7.2 looking sixty degrees at it with the
+fence across the picture: a fifth to two fifths of a
+millisecond while the pit wall is in view, on the five circuits that
+have one, and nothing elsewhere. Drawing it without its depth prepass
+did not change that. Its wire was first drawn thirteen millimetres
+thick and is now five, which took the look of a trellis off it and up
+to a tenth of a millisecond with it. `PitGeneration.Parameters.fenceHeight`
+at nought leaves the fence out.
+
+These figures are from the quiet minutes of a machine that was mostly
+busy: against the previous commit the same views read 6.7 and 7.2 to
+7.3 in such minutes, and anything from 9 to 15 for either in the others.
+A six-car race in the window holds 60 with either build.
+
+Not done: a stand is not a thing a car can hit. It is a metre and a half
+deep at the wall and the cars' path down the lane is five metres and more
+from it, but a driver who steers into one goes through it. Nobody holds a
+board out through the fence's opening. The twelve circuits without a pit
+wall have neither stands nor fence.
 
 ## A field of different cars
 

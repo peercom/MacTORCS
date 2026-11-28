@@ -284,15 +284,26 @@ public enum TrackSurfaceAssembly {
         // What stands in the open garages, a garage at a time and only
         // from near enough to make it out.
         for contents in PitGeneration.contents(geometry, pits: pits, parameters: parameters) {
-            for (group, texture) in [(contents.crew, "pit-crew.rgb"), (contents.kit, "pit-kit.rgb")] where !group.isEmpty {
+            for (group, texture) in [(contents.crew, "pit-crew.rgb"), (contents.kit, "pit-kit.rgb"), (contents.stand, "pit-stand.rgb")]
+            where !group.isEmpty {
                 let mesh = try RenderMesh.build(positions: group.positions, normals: group.normals,
                                                 uv0: group.uv0, indices: group.indices, uvInMetres: true)
                 // The crew throw shadows, standing in the doorways where
-                // the sun comes in; the kit is under the roof's and its
-                // own would not be seen for the cost of drawing them.
-                batches.append(surfaceBatch(mesh: mesh, texture: texture, roughness: 0.8, tint: pitContentsTint, weather: false,
-                                            detailRange: 0 ... pitContentsDistance, castsShadow: texture == "pit-crew.rgb"))
+                // the sun comes in, and so does a stand out at the wall;
+                // the kit is under the roof's and its own would not be
+                // seen for the cost of drawing them.
+                batches.append(surfaceBatch(mesh: mesh, texture: texture, roughness: 0.8,
+                                            tint: texture == "pit-stand.rgb" ? SIMD3(1, 1, 1) : pitContentsTint, weather: false,
+                                            detailRange: 0 ... pitContentsDistance, castsShadow: texture != "pit-kit.rgb"))
             }
+        }
+        // The debris fence along the pit wall's top: seen through, from
+        // both sides, and throwing no shadow worth its cost.
+        let fence = PitGeneration.fence(geometry, pits: pits, parameters: parameters)
+        if !fence.isEmpty {
+            let mesh = try RenderMesh.build(positions: fence.positions, normals: fence.normals,
+                                            uv0: fence.uv0, indices: fence.indices, uvInMetres: true)
+            batches.append(surfaceBatch(mesh: mesh, texture: "pit-fence.rgb", roughness: 0.6, weather: false, castsShadow: false))
         }
         return batches
     }

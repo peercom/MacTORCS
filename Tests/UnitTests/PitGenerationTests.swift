@@ -98,6 +98,10 @@ final class PitGenerationTests: XCTestCase {
         XCTAssertEqual(contents.count, (1 ... road.pits.positions.count).filter { PitGeneration.use(number: $0, bays: 3) != .shut }.count)
         let inside = all.dropFirst(PitGeneration.materials.count)
         XCTAssertEqual(inside.count, contents.reduce(0) { $0 + ($1.crew.isEmpty ? 0 : 1) + ($1.kit.isEmpty ? 0 : 1) })
+        // Aalborg parts its lane from the road with a line and no wall:
+        // no stands, and no fence.
+        XCTAssertTrue(contents.allSatisfy(\.stand.isEmpty))
+        XCTAssertTrue(PitGeneration.fence(road.geometry, pits: road.pits).isEmpty)
         XCTAssertTrue(inside.allSatisfy { !$0.receivesWeather && $0.detailRange == 0 ... TrackSurfaceAssembly.pitContentsDistance })
         XCTAssertEqual(Set(inside.compactMap { $0.baseTexture.flatMap(MaterialLibrary.material(for:)) }), ["pit-crew", "pit-kit"])
         // The crew throw shadows; the kit, under the roof's, does not.

@@ -58,6 +58,13 @@ public enum PitGeneration {
         /// ceiling its face hangs.
         public var lamp: SIMD2<Float> = SIMD2(1.5, 0.16)
         public var lampDrop: Float = 0.07
+        /// A pit wall takes timing stands and a fence if it is a wall of
+        /// about a man's waist: not a kerb, and not a fence already.
+        public var pitWallHeights: ClosedRange<Float> = 0.6 ... 1.3
+        /// The debris fence along the top of the pit wall: how high it
+        /// stands above the wall and how far it is from post to post.
+        public var fenceHeight: Float = 1.5
+        public var fencePanel: Float = 3
         /// How deep the room behind a raised door is drawn, and how much
         /// its floor rises to the back, as a slope.
         /// How far below its floor a garage's walls go on down.
@@ -105,7 +112,10 @@ public enum PitGeneration {
         /// The four floor corners: lane-side left, lane-side right, back
         /// right, back left, in world space.
         public var floor: [SIMD3<Float>]
-        public init(floor: [SIMD3<Float>]) { self.floor = floor }
+        /// How far round the lap the middle of its stall is, where it
+        /// stands at a stall.
+        public var distance: Float?
+        public init(floor: [SIMD3<Float>], distance: Float? = nil) { self.floor = floor; self.distance = distance }
     }
 
     /// Material name → geometry, as the road generator groups its output.
@@ -127,9 +137,140 @@ public enum PitGeneration {
         guard pits.type != .none, pits.side != nil, pits.stallLength > 0 else { return [] }
         return footprints(geometry, pits: pits, parameters: parameters).enumerated().compactMap { index, garage in
             guard let layout = Layout(garage, number: index + 1, parameters: parameters), let room = layout.room else { return nil }
-            let contents = PitFurnishing.furnish(room, in: layout.frame, number: index + 1)
+            var contents = PitFurnishing.furnish(room, in: layout.frame, number: index + 1)
+            // A garage in use has its stand at the pit wall, where the
+            // circuit has a pit wall.
+            if layout.use == .manned, let distance = garage.distance,
+               let site = standSite(geometry, pits: pits, at: distance, parameters: parameters) {
+                PitFurnishing.timingStand(structure: &contents.stand, crew: &contents.crew, in: site.frame,
+                                          colourway: PitFurnishing.colourway(number: index + 1), seed: index + 1,
+                                          wallHeight: site.height, wallThickness: site.thickness)
+            }
             return contents.isEmpty ? nil : contents
         }
+    }
+
+    // MARK: - The pit wall
+
+    /// The pit wall at one place: the foot of its face to the track and of
+    /// its face to the lane, its height and its thickness.
+    public struct WallSection: Sendable, Equatable {
+        public var track: SIMD3<Float>, lane: SIMD3<Float>
+        public var height: Float, thickness: Float
+    }
+
+    /// The main segment a distance round the lap falls in, and how far
+    /// along it that is, in metres.
+    static func station(_ geometry: TrackGeometry, at distance: Float) -> (segment: Int, metres: Float)? {
+        let mains = geometry.segments.indices.filter { geometry.segments[$0].role == .main }
+        let lap = mains.reduce(Float(0)) { $0 + geometry.segments[$1].length }
+        guard lap > 0 else { return nil }
+        var d = distance.truncatingRemainder(dividingBy: lap)
+        if d < 0 { d += lap }
+        guard let found = mains.last(where: { geometry.segments[$0].distanceFromStart <= d }) else { return nil }
+        return (found, min(max(d - geometry.segments[found].distanceFromStart, 0), geometry.segments[found].length))
+    }
+
+    /// The pit wall beside the road at a distance round the lap: the
+    /// border on the pits' side of the road, where it is a wall. Most
+    /// circuits part their pit lane from the road with a strip of kerb or
+    /// grass and have none.
+    public static func pitWall(_ geometry: TrackGeometry, pits: TrackPits, at distance: Float) -> WallSection? {
+        guard let side = pits.side, let at = station(geometry, at: distance) else { return nil }
+        let main = geometry.segments[at.segment]
+        guard let index = side == .right ? main.right : main.left, geometry.segments.indices.contains(index) else { return nil }
+        let border = geometry.segments[index]
+        guard border.style == .wall, border.curbHeight > 0, border.role == .leftBorder || border.role == .rightBorder else { return nil }
+        let s = main.curve == .straight || main.radius <= 0 ? at.metres : at.metres / main.radius
+        let width = geometry.width(segment: index, toStart: s)
+        // A right-hand strip joins the road at its `toRight == width` edge.
+        let inner = TrackLocalPosition(segment: index, toStart: s, toRight: side == .right ? width : 0)
+        let outer = TrackLocalPosition(segment: index, toStart: s, toRight: side == .right ? 0 : width)
+        let a = geometry.localToGlobal(inner), b = geometry.localToGlobal(outer)
+        let za = geometry.height(inner), zb = geometry.height(outer)
+        guard za.isFinite, zb.isFinite, simd_distance(a, b) > 0.05 else { return nil }
+        return WallSection(track: SIMD3(a.x, a.y, za), lane: SIMD3(b.x, b.y, zb), height: border.curbHeight, thickness: simd_distance(a, b))
+    }
+
+    /// Where a timing stand stands for a stall a distance round the lap:
+    /// at the foot of the wall's lane face, `right` along the wall and
+    /// climbing with it, `front` out into the lane.
+    public static func standSite(_ geometry: TrackGeometry, pits: TrackPits, at distance: Float,
+                                 parameters: Parameters = .init()) -> (frame: PitFurnishing.Frame, height: Float, thickness: Float)? {
+        let reach = PitFurnishing.standWindow / 2
+        guard let here = pitWall(geometry, pits: pits, at: distance), parameters.pitWallHeights.contains(here.height),
+              let before = pitWall(geometry, pits: pits, at: distance - reach),
+              let after = pitWall(geometry, pits: pits, at: distance + reach) else { return nil }
+        let up = SIMD3<Float>(0, 0, 1)
+        var front = SIMD3(here.lane.x - here.track.x, here.lane.y - here.track.y, 0)
+        guard simd_length(front) > 1e-4 else { return nil }
+        front = simd_normalize(front)
+        let right = simd_cross(up, front)
+        let travel = after.lane - before.lane
+        let run = simd_dot(SIMD3(travel.x, travel.y, 0), right)
+        guard abs(run) > 0.5 else { return nil }
+        return (PitFurnishing.Frame(origin: here.lane, right: right + up * (travel.z / run), front: front, up: up), here.height, here.thickness)
+    }
+
+    /// The debris fence along the top of the pit wall, from the first
+    /// stall to the last, open at each timing stand: one face, seen
+    /// through and from both sides, a panel of its set from post to post
+    /// and once up it whatever the panel's exact length.
+    public static func fence(_ geometry: TrackGeometry, pits: TrackPits, parameters p: Parameters = .init()) -> GeneratedGeometry {
+        var out = GeneratedGeometry()
+        guard pits.type != .none, pits.stallLength > 0, p.fenceHeight > 0, p.fencePanel > 0 else { return out }
+        let garages = footprints(geometry, pits: pits, parameters: p)
+        let lap = geometry.segments.filter { $0.role == .main }.reduce(Float(0)) { $0 + $1.length }
+        guard lap > 0, let first = garages.first?.distance else { return out }
+        // Distances counted on from the first stall, so that a row which
+        // crosses the start line is one run.
+        func unwrapped(_ d: Float) -> Float {
+            var delta = (d - first).truncatingRemainder(dividingBy: lap)
+            if delta > lap / 2 { delta -= lap } else if delta < -lap / 2 { delta += lap }
+            return first + delta
+        }
+        let stalls = garages.compactMap { $0.distance.map(unwrapped) }
+        guard let low = stalls.min(), let high = stalls.max() else { return out }
+        var windows: [ClosedRange<Float>] = []
+        for (index, garage) in garages.enumerated() {
+            guard let distance = garage.distance, let layout = Layout(garage, number: index + 1, parameters: p), layout.use == .manned,
+                  standSite(geometry, pits: pits, at: distance, parameters: p) != nil else { continue }
+            let d = unwrapped(distance)
+            windows.append(d - PitFurnishing.standWindow / 2 ... d + PitFurnishing.standWindow / 2)
+        }
+        windows.sort { $0.lowerBound < $1.lowerBound }
+        // The runs of fence between the windows.
+        var runs: [ClosedRange<Float>] = []
+        var from = low - pits.stallLength / 2
+        for window in windows where window.lowerBound > from {
+            runs.append(from ... window.lowerBound)
+            from = window.upperBound
+        }
+        if high + pits.stallLength / 2 > from { runs.append(from ... high + pits.stallLength / 2) }
+        for run in runs {
+            let count = max(1, Int(((run.upperBound - run.lowerBound) / p.fencePanel).rounded()))
+            let step = (run.upperBound - run.lowerBound) / Float(count)
+            var previous: (foot: SIMD3<Float>, normal: SIMD3<Float>)?
+            for k in 0 ... count {
+                guard let wall = pitWall(geometry, pits: pits, at: run.lowerBound + Float(k) * step),
+                      p.pitWallHeights.contains(wall.height) else { previous = nil; continue }
+                // On the wall's top, toward its edge to the track.
+                let foot = wall.track + (wall.lane - wall.track) * 0.25 + SIMD3(0, 0, wall.height)
+                let toTrack = simd_normalize(SIMD3(wall.track.x - wall.lane.x, wall.track.y - wall.lane.y, 0))
+                defer { previous = (foot, toTrack) }
+                guard let a = previous else { continue }
+                let base = UInt32(out.positions.count), top = SIMD3<Float>(0, 0, p.fenceHeight)
+                out.positions += [a.foot, foot, foot + top, a.foot + top]
+                out.normals += [a.normal, toTrack, toTrack, a.normal]
+                // A tile of the set is three metres: one panel along, once up.
+                let u0 = Float(k - 1) * 3, u1 = Float(k) * 3
+                out.uv0 += [SIMD2(u0, 0), SIMD2(u1, 0), SIMD2(u1, 3), SIMD2(u0, 3)]
+                let face = simd_cross(foot - a.foot, top)
+                out.indices += simd_dot(face, toTrack) < 0 ? [base, base + 2, base + 1, base, base + 3, base + 2]
+                                                           : [base, base + 1, base + 2, base, base + 2, base + 3]
+            }
+        }
+        return out
     }
 
     /// A garage's front, measured out: where its bays are and how it stands.
@@ -272,7 +413,8 @@ public enum PitGeneration {
             let laneA = SIMD3(edge.x - tangent.x * half, edge.y - tangent.y * half, heightAlong(-half))
             let laneB = SIMD3(edge.x + tangent.x * half, edge.y + tangent.y * half, heightAlong(half))
             let back = SIMD3(outward.x, outward.y, 0) * parameters.depth
-            garages.append(Garage(floor: [laneA, laneB, laneB + back, laneA + back]))
+            garages.append(Garage(floor: [laneA, laneB, laneB + back, laneA + back],
+                                  distance: geometry.segments[index].role == .main ? main.distanceFromStart + metres : nil))
         }
         return garages
     }

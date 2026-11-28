@@ -149,8 +149,25 @@ import TORCSTrackMesh
                         let next=i+1<garages.count ? (garages[i+1].floor[0]+garages[i+1].floor[1])/2:mid
                         print(String(format:"garage %2d length %.2f  to next %.2f  climbs %+.2f",i+1,simd_length(SIMD2(f[1].x-f[0].x,f[1].y-f[0].y)),simd_length(SIMD2(next.x-mid.x,next.y-mid.y)),f[1].z-f[0].z))
                     }
+                    // What lies between the road and the garages, at each stall.
+                    if let side=road.pits.side {
+                        var seen=Set<String>()
+                        for stall in road.pits.positions where road.geometry.segments.indices.contains(stall.segment) {
+                            var line="",current=stall.segment,steps=0
+                            while steps<8,let next=side == .right ? road.geometry.segments[current].right:road.geometry.segments[current].left,road.geometry.segments.indices.contains(next) {
+                                let g=road.geometry.segments[next]
+                                line += String(format:" | %@ %@ %@ w=%.1f h=%.2f","\(g.role)","\(g.style)",g.surface.material,road.geometry.width(segment:next,toStart:0),g.curbHeight)
+                                current=next;steps += 1
+                            }
+                            let m=road.geometry.segments[stall.segment]
+                            let barrier=side == .right ? m.rightBarrier:m.leftBarrier
+                            line += " || barrier \(barrier.map { "\($0.style) \($0.surface.material) h=\($0.height)" } ?? "none")"
+                            if seen.insert(line).inserted { print(String(format:"pit side %@ lane %.1f stall toRight %.1f:","\(side)",road.pits.laneWidth,stall.toRight)+line) }
+                        }
+                    }
                     let contents=PitGeneration.contents(road.geometry,pits:road.pits)
-                    print("contents: \(contents.count) garages, crew \(contents.reduce(0) { $0+$1.crew.triangleCount }) triangles, kit \(contents.reduce(0) { $0+$1.kit.triangleCount }) triangles; most in one \(contents.map { $0.crew.triangleCount+$0.kit.triangleCount }.max() ?? 0)")
+                    print("contents: \(contents.count) garages, crew \(contents.reduce(0) { $0+$1.crew.triangleCount }) triangles, kit \(contents.reduce(0) { $0+$1.kit.triangleCount }) triangles; most in one \(contents.map { $0.crew.triangleCount+$0.kit.triangleCount+$0.stand.triangleCount }.max() ?? 0)")
+                    print("pit wall: \(contents.filter { !$0.stand.isEmpty }.count) stands of \(contents.map { $0.stand.triangleCount }.max() ?? 0) triangles, fence \(PitGeneration.fence(road.geometry,pits:road.pits).triangleCount) triangles")
                 }
                 if garages.indices.contains(n-1) {
                     let f=garages[n-1].floor
@@ -158,7 +175,11 @@ import TORCSTrackMesh
                     let aside=arguments.firstIndex(of:"--aside").flatMap { $0+1<arguments.count ? Float(arguments[$0+1]):nil } ?? 0
                     let front=simd_normalize(SIMD3(f[0].x-f[3].x,f[0].y-f[3].y,0)),along=simd_normalize(f[1]-f[0])
                     let middle=(f[0]+f[1])/2
-                    views=[RenderCamera(eye:middle+front*from+along*aside+SIMD3(0,0,1.7),target:middle-front*2+SIMD3(0,0,1.5),verticalFieldOfView:camera.verticalFieldOfView,near:0.3,far:camera.far)]
+                    // With `--outward` the view is the other way: from that
+                    // place out across the lane, at the pit wall and the track.
+                    views=[arguments.contains("--outward")
+                        ? RenderCamera(eye:middle+front*from+along*aside+SIMD3(0,0,1.7),target:middle+front*(from+20)+SIMD3(0,0,1.0),verticalFieldOfView:camera.verticalFieldOfView,near:0.3,far:camera.far)
+                        : RenderCamera(eye:middle+front*from+along*aside+SIMD3(0,0,1.7),target:middle-front*2+SIMD3(0,0,1.5),verticalFieldOfView:camera.verticalFieldOfView,near:0.3,far:camera.far)]
                 } else { print("no garage \(n): the circuit has \(garages.count)") }
             }
             let perView=18

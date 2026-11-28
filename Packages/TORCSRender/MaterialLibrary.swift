@@ -129,6 +129,8 @@ public final class MaterialLibrary {
         // What is in a garage: its crew's sheet, its kit's, which the
         // ceiling lights are cut from too, and its floor.
         ("pit-crew", "pit-crew"), ("pit-kit", "pit-kit"), ("pit-lamps", "pit-kit"), ("pit-floor", "garage-floor"),
+        // At the pit wall: the teams' timing stands, and the fence along its top.
+        ("pit-stand", "pit-stand"), ("pit-fence", "debris-fence"),
         // Wood before fence: a wooden fence is wood.
         ("wood", "wood"), ("bois", "wood"), ("painted-steel", "painted-steel"), ("poutre", "painted-steel"), ("pylon", "painted-steel"),
         // A stand: the steps the people sit on, and the sheet its back is
@@ -234,7 +236,7 @@ public final class MaterialLibrary {
     /// Whether a set has holes in it: its albedo's alpha says where, and
     /// what it is drawn on is alpha-tested and seen from both sides.
     public static func isCutout(_ material: String) -> Bool {
-        ["chain-link", "catch-fence"].contains(material)
+        ["chain-link", "catch-fence", "debris-fence"].contains(material)
     }
 
     /// The tile size of a set that is drawn once up a generated barrier,
