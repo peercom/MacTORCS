@@ -21,6 +21,7 @@ public enum MaterialRecipes {
         "concrete-wall", "stone-wall", "brick", "wood", "painted-steel",
         "stand-seats", "corrugated",
         "roller-door", "blockwork", "pit-fascia", "pit-numbers", "roofing",
+        "pit-crew", "pit-kit", "garage-floor",
         "rubber-tread", "carbon-weave", "brushed-metal", "chrome", "plastic", "fabric", "paint-flake", "glass",
         "car-tyre", "car-tyre-rolling", "lens"]
 
@@ -59,6 +60,9 @@ public enum MaterialRecipes {
         case "pit-fascia": return pitFascia(size: size, seed: seed &+ 167)
         case "pit-numbers": return pitNumbers(size: size, seed: seed &+ 173)
         case "roofing": return roofing(size: size, seed: seed &+ 179)
+        case "pit-crew": return pitCrew(size: size, seed: seed &+ 181)
+        case "pit-kit": return pitKit(size: size, seed: seed &+ 191)
+        case "garage-floor": return garageFloor(size: size, seed: seed &+ 193)
         case "wood": return wood(size: size, seed: seed &+ 59)
         case "painted-steel": return paintedSteel(size: size, seed: seed &+ 61)
         case "rubber-tread": return rubberTread(size: size, seed: seed &+ 67)

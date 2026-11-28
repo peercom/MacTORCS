@@ -126,6 +126,9 @@ public final class MaterialLibrary {
         // A pit building's own sets, by the names its garages are made under.
         ("roller-door", "roller-door"), ("blockwork", "blockwork"), ("pit-interior", "blockwork"), ("pit-fascia", "pit-fascia"),
         ("pit-numbers", "pit-numbers"), ("roofing", "roofing"),
+        // What is in a garage: its crew's sheet, its kit's, which the
+        // ceiling lights are cut from too, and its floor.
+        ("pit-crew", "pit-crew"), ("pit-kit", "pit-kit"), ("pit-lamps", "pit-kit"), ("pit-floor", "garage-floor"),
         // Wood before fence: a wooden fence is wood.
         ("wood", "wood"), ("bois", "wood"), ("painted-steel", "painted-steel"), ("poutre", "painted-steel"), ("pylon", "painted-steel"),
         // A stand: the steps the people sit on, and the sheet its back is

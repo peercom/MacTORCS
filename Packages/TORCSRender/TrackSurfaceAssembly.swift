@@ -270,13 +270,49 @@ public enum TrackSurfaceAssembly {
             // composites the painted content of an original of the same name
             // over a generated albedo, which for the circuit's `concrete.rgb`
             // turned the garage roofs black.
-            // Inside a garage with its door part up it is dark: the same
-            // blockwork, a quarter as light.
+            // Inside a garage it is darker than out in the lane: the
+            // same blockwork, under its own lights and not the sky's.
+            // The lights themselves are lit (see `pitLampChannel`), and
+            // nothing indoors is rained on.
+            let indoors = ["interior", "floor", "lamps"].contains(material)
             batches.append(surfaceBatch(mesh: mesh, texture: "pit-" + material + ".rgb", roughness: 0.8,
-                                        tint: material == "interior" ? SIMD3(0.22, 0.22, 0.24) : SIMD3(1, 1, 1)))
+                                        tint: material == "interior" ? pitInteriorTint : (material == "floor" ? pitFloorTint : SIMD3(1, 1, 1)),
+                                        weather: !indoors,
+                                        emissive: material == "lamps" ? pitLampRadiance
+                                            : (material == "floor" ? pitLampFill : (material == "interior" ? pitLampFill * 0.6 : .zero))))
+        }
+        // What stands in the open garages, a garage at a time and only
+        // from near enough to make it out.
+        for contents in PitGeneration.contents(geometry, pits: pits, parameters: parameters) {
+            for (group, texture) in [(contents.crew, "pit-crew.rgb"), (contents.kit, "pit-kit.rgb")] where !group.isEmpty {
+                let mesh = try RenderMesh.build(positions: group.positions, normals: group.normals,
+                                                uv0: group.uv0, indices: group.indices, uvInMetres: true)
+                // The crew throw shadows, standing in the doorways where
+                // the sun comes in; the kit is under the roof's and its
+                // own would not be seen for the cost of drawing them.
+                batches.append(surfaceBatch(mesh: mesh, texture: texture, roughness: 0.8, tint: pitContentsTint, weather: false,
+                                            detailRange: 0 ... pitContentsDistance, castsShadow: texture == "pit-crew.rgb"))
+            }
         }
         return batches
     }
+
+    /// How light a garage's walls, its floor and what stands on it are
+    /// drawn, against the same things out of doors.
+    public static let pitInteriorTint = SIMD3<Float>(0.40, 0.40, 0.42)
+    public static let pitFloorTint = SIMD3<Float>(0.62, 0.62, 0.64)
+    public static let pitContentsTint = SIMD3<Float>(0.80, 0.80, 0.80)
+    /// Beyond this a garage's crew and kit are not drawn: at two hundred
+    /// metres a figure is twenty pixels high in the dark of a doorway.
+    public static let pitContentsDistance: Float = 200
+    /// What a ceiling light gives off, and the channel of an instance's
+    /// `lightState` that lights it: the generated scenery's is always on.
+    public static let pitLampRadiance = SIMD3<Float>(1.0, 0.97, 0.90) * 5
+    public static let pitLampChannel: Float = 1
+    /// What those lights put back off a garage's floor, and less off its
+    /// walls. Nothing in the renderer lights a room from its ceiling, and
+    /// out of the sun a floor had the sky's light alone and was its blue.
+    public static let pitLampFill = SIMD3<Float>(0.020, 0.019, 0.0165)
 
     /// The ground plane out to the border margin, or nil when the generator
     /// declines (a pathological track).
@@ -318,7 +354,8 @@ public enum TrackSurfaceAssembly {
     /// name; the source state mirrors what trackgen would have written so the
     /// batch reads like any other.
     static func surfaceBatch(mesh: RenderMesh, texture: String, roughness: Float, markings: Bool = false,
-                             tint: SIMD3<Float> = SIMD3(1, 1, 1)) -> RenderBatch {
+                             tint: SIMD3<Float> = SIMD3(1, 1, 1), weather: Bool = true, emissive: SIMD3<Float> = .zero,
+                             detailRange: ClosedRange<Float>? = nil, castsShadow: Bool = true) -> RenderBatch {
         // A fence is seen through and from both sides.
         let cutout = MaterialLibrary.material(for: texture).map(MaterialLibrary.isCutout) ?? false
         let state = ACRenderState(material: [0, 0, 0, 1, 0, 0, 0, 1, 0.2, 0.2, 0.2, 1, 0],
@@ -326,7 +363,9 @@ public enum TrackSurfaceAssembly {
         return RenderBatch(mesh: mesh, baseTexture: texture, blends: false, isDeferred: false,
                            alphaTestThreshold: cutout ? 0.5 : nil, culls: !cutout, isDriver: false,
                            sourceMaterial: state,
-                           material: ResolvedMaterial(baseColour: SIMD4(tint, 1), roughness: roughness, metallic: 0),
-                           uvInMetres: true, paintsRoadMarkings: markings && !cutout, receivesWeather: true)
+                           material: ResolvedMaterial(baseColour: SIMD4(tint, 1), roughness: roughness, metallic: 0,
+                                                      emissive: emissive, emissiveChannel: emissive == .zero ? 0 : pitLampChannel),
+                           uvInMetres: true, paintsRoadMarkings: markings && !cutout, detailRange: detailRange,
+                           castsShadow: castsShadow, receivesWeather: weather)
     }
 }

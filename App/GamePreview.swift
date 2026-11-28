@@ -134,6 +134,33 @@ import TORCSTrackMesh
                     views.append(RenderCamera(eye:at-along*6+SIMD3(0,0,2),target:at-along*6+look*16+SIMD3(0,0,turn == 0 ? 0:2),verticalFieldOfView:camera.verticalFieldOfView,near:camera.near,far:camera.far))
                 }
             }
+            // With `--garage N` there is one view: of the Nth pit garage from
+            // the lane in front of it, `--from METRES` away (eleven if not
+            // given) and `--aside METRES` along the lane from square on.
+            if let n=arguments.firstIndex(of:"--garage").flatMap({ $0+1<arguments.count ? Int(arguments[$0+1]):nil }) {
+                let road=content.simulation.road
+                let garages=PitGeneration.footprints(road.geometry,pits:road.pits)
+                // With `--garage-plan` as well, the row is listed: each
+                // garage's length, how far it is to the next and how much
+                // the lane climbs along it, and what stands in the open ones.
+                if arguments.contains("--garage-plan") {
+                    for (i,g) in garages.enumerated() {
+                        let f=g.floor,mid=(f[0]+f[1])/2
+                        let next=i+1<garages.count ? (garages[i+1].floor[0]+garages[i+1].floor[1])/2:mid
+                        print(String(format:"garage %2d length %.2f  to next %.2f  climbs %+.2f",i+1,simd_length(SIMD2(f[1].x-f[0].x,f[1].y-f[0].y)),simd_length(SIMD2(next.x-mid.x,next.y-mid.y)),f[1].z-f[0].z))
+                    }
+                    let contents=PitGeneration.contents(road.geometry,pits:road.pits)
+                    print("contents: \(contents.count) garages, crew \(contents.reduce(0) { $0+$1.crew.triangleCount }) triangles, kit \(contents.reduce(0) { $0+$1.kit.triangleCount }) triangles; most in one \(contents.map { $0.crew.triangleCount+$0.kit.triangleCount }.max() ?? 0)")
+                }
+                if garages.indices.contains(n-1) {
+                    let f=garages[n-1].floor
+                    let from=arguments.firstIndex(of:"--from").flatMap { $0+1<arguments.count ? Float(arguments[$0+1]):nil } ?? 11
+                    let aside=arguments.firstIndex(of:"--aside").flatMap { $0+1<arguments.count ? Float(arguments[$0+1]):nil } ?? 0
+                    let front=simd_normalize(SIMD3(f[0].x-f[3].x,f[0].y-f[3].y,0)),along=simd_normalize(f[1]-f[0])
+                    let middle=(f[0]+f[1])/2
+                    views=[RenderCamera(eye:middle+front*from+along*aside+SIMD3(0,0,1.7),target:middle-front*2+SIMD3(0,0,1.5),verticalFieldOfView:camera.verticalFieldOfView,near:0.3,far:camera.far)]
+                } else { print("no garage \(n): the circuit has \(garages.count)") }
+            }
             let perView=18
             let speed=arguments.firstIndex(of:"--speed").flatMap { $0+1<arguments.count ? Float(arguments[$0+1]):nil } ?? 0
             let dump=arguments.firstIndex(of:"--dump").flatMap { $0+1<arguments.count ? URL(fileURLWithPath:arguments[$0+1],isDirectory:true):nil }

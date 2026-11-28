@@ -16,6 +16,13 @@ import TORCSTrack
 /// each, a roller door set back between the piers, a band over the doors
 /// with the garage's number on a plate, and a roof that comes out over the
 /// lane and shades them.
+///
+/// Of every three garages one is in use: its doors are up, it is one room
+/// behind them with its lights on, and its crew and their kit are in it
+/// (`PitFurnishing`). The next has one door part raised and a little under
+/// it; the third is shut. A garage runs with its lane: where the lane
+/// climbs along a stall, the garage's floor, its doors, its band and its
+/// roof climb with it, and what is upright stays upright.
 public enum PitGeneration {
     public struct Parameters: Sendable, Equatable {
         /// Metres the garage extends away from the lane.
@@ -37,10 +44,20 @@ public enum PitGeneration {
         public var roofThickness: Float = 0.2
         /// A number plate's width and height: one figure to a plate.
         public var plate: SIMD2<Float> = SIMD2(0.45, 0.6)
-        /// One garage in this many has a door part raised; none if zero.
+        /// Of every this many garages one is in use, with all its doors up
+        /// and its crew in it, and the next has one door part raised; none
+        /// of either if zero.
         public var openEvery: Int = 3
-        /// How far up its opening a raised door's foot is, 0 to 1.
+        /// How far up its opening a part-raised door's foot is, 0 to 1,
+        /// and the foot of a door that is up.
         public var raised: Float = 0.6
+        public var lifted: Float = 0.9
+        /// How thick the building's walls are taken to be round a room.
+        public var wall: Float = 0.12
+        /// A ceiling light's length and width, and how far below the
+        /// ceiling its face hangs.
+        public var lamp: SIMD2<Float> = SIMD2(1.5, 0.16)
+        public var lampDrop: Float = 0.07
         /// How deep the room behind a raised door is drawn, and how much
         /// its floor rises to the back, as a slope.
         /// How far below its floor a garage's walls go on down.
@@ -52,14 +69,31 @@ public enum PitGeneration {
 
     /// The groups a garage's geometry is made in, in the order `garages`
     /// returns them: the renderer binds a generated set to each by name.
-    public static let materials = ["blockwork", "roller-door", "fascia", "numbers", "roofing", "interior"]
+    public static let materials = ["blockwork", "roller-door", "fascia", "numbers", "roofing", "interior", "floor", "lamps"]
 
-    /// The bay of a garage whose door is part raised, or nil if all its
-    /// doors are down: every `openEvery`th garage, and not the same bay
-    /// each time.
+    /// How a garage stands: shut, with one door part raised, or in use,
+    /// with all its doors up and its crew inside.
+    public enum Use: Sendable, Equatable {
+        case shut
+        case ajar(bay: Int)
+        case manned
+    }
+
+    /// Of every `openEvery` garages the first is in use and the second has
+    /// a door part raised, not the same bay each time; the rest are shut.
+    /// The first garage of the row is the first car's, and is in use.
+    public static func use(number: Int, bays: Int, parameters: Parameters = .init()) -> Use {
+        guard parameters.openEvery > 0, bays > 0 else { return .shut }
+        let place = ((number - 1) % parameters.openEvery + parameters.openEvery) % parameters.openEvery
+        if place == 0 { return .manned }
+        if place == 1, parameters.openEvery > 2 { return .ajar(bay: (number / parameters.openEvery) % bays) }
+        return .shut
+    }
+
+    /// The bay of a garage whose door is part raised, or nil if it has none.
     public static func raisedBay(number: Int, bays: Int, parameters: Parameters = .init()) -> Int? {
-        guard parameters.openEvery > 0, bays > 0, number % parameters.openEvery == 1 % parameters.openEvery else { return nil }
-        return (number / parameters.openEvery) % bays
+        if case .ajar(let bay) = use(number: number, bays: bays, parameters: parameters) { return bay }
+        return nil
     }
 
     /// How many bays a front this long is divided into.
@@ -85,6 +119,83 @@ public enum PitGeneration {
         return zip(materials, groups).filter { !$0.1.isEmpty }.map { (material: $0.0, geometry: $0.1) }
     }
 
+    /// What stands in each garage that is open: its crew and its kit
+    /// (`PitFurnishing`), a garage at a time, so that each is drawn only
+    /// from near enough to see it.
+    public static func contents(_ geometry: TrackGeometry, pits: TrackPits,
+                                parameters: Parameters = .init()) -> [PitFurnishing.Contents] {
+        guard pits.type != .none, pits.side != nil, pits.stallLength > 0 else { return [] }
+        return footprints(geometry, pits: pits, parameters: parameters).enumerated().compactMap { index, garage in
+            guard let layout = Layout(garage, number: index + 1, parameters: parameters), let room = layout.room else { return nil }
+            let contents = PitFurnishing.furnish(room, in: layout.frame, number: index + 1)
+            return contents.isEmpty ? nil : contents
+        }
+    }
+
+    /// A garage's front, measured out: where its bays are and how it stands.
+    public struct Layout: Sendable, Equatable {
+        /// Along from the front's left end as it is seen from the lane,
+        /// toward the lane from the face of the piers, and up. Where the
+        /// lane climbs, `right` climbs with it: a metre along is a metre
+        /// along the level and the lane's rise in that metre up, so the
+        /// garage's floor, its doors, its band and its roof run with the
+        /// lane and everything upright stays upright.
+        public let frame: PitFurnishing.Frame
+        /// The lane's rise along the front, as a slope.
+        public let slope: Float
+        public let length: Float
+        public let bay: Float, pier: Float, recess: Float
+        /// Each pier's edges, left to right; one more than there are bays.
+        public let piers: [ClosedRange<Float>]
+        public let use: Use
+        /// The room behind the open doors, or nil if the garage is shut.
+        public let room: PitFurnishing.Room?
+
+        public init?(_ garage: Garage, number: Int, parameters p: Parameters) {
+            let f = garage.floor
+            guard f.count == 4 else { return nil }
+            let up = SIMD3<Float>(0, 0, 1)
+            // Toward the lane, and to the right as the front is looked at.
+            var front = SIMD3(f[0].x - f[3].x, f[0].y - f[3].y, 0)
+            let frontLength = simd_length(front)
+            guard frontLength > 1e-5 else { return nil }
+            front /= frontLength
+            let right = simd_cross(up, front)
+            // The front's left end, seen from the lane, is whichever
+            // lane-side corner lies against `right`.
+            let leftIsFirst = simd_dot(f[1] - f[0], right) > 0
+            let leftEnd = leftIsFirst ? f[0] : f[1], rightEnd = leftIsFirst ? f[1] : f[0]
+            length = simd_length(SIMD2(f[1].x - f[0].x, f[1].y - f[0].y))
+            guard length > 1e-3 else { return nil }
+            slope = (rightEnd.z - leftEnd.z) / length
+            frame = PitFurnishing.Frame(origin: leftEnd, right: right + up * slope, front: front, up: up)
+            // The front runs on past the footprint by half the gap and a
+            // little, to meet the next garage's.
+            let over = p.gap / 2 + 0.02
+            let count = PitGeneration.bays(length: length, parameters: p)
+            bay = length / Float(count)
+            recess = max(p.recess, 0); pier = min(max(p.pier, 0.1), bay * 0.6)
+            var edges: [ClosedRange<Float>] = []
+            for k in 0 ... count {
+                let centre = Float(k) * bay
+                edges.append((k == 0 ? -over : centre - pier / 2) ... (k == count ? length + over : centre + pier / 2))
+            }
+            piers = edges
+            use = PitGeneration.use(number: number, bays: count, parameters: p)
+            let openings = (0 ..< count).map { edges[$0].upperBound ... edges[$0 + 1].lowerBound }
+            switch use {
+            case .shut: room = nil
+            case .ajar(let k):
+                room = PitFurnishing.Room(left: openings[k].lowerBound, right: openings[k].upperBound, front: -recess,
+                                          back: -min(max(p.depth - 0.3, recess + 0.5), recess + p.room),
+                                          bays: openings, open: [k], rise: p.floorRise, sill: 0.03)
+            case .manned:
+                room = PitFurnishing.Room(left: p.wall, right: length - p.wall, front: -recess, back: -max(p.depth - 0.3, recess + 0.5),
+                                          bays: openings, open: Array(0 ..< count), rise: p.floorRise, sill: 0.03)
+            }
+        }
+    }
+
     /// Where each garage stands: against the outer edge of the pit side.
     ///
     /// Built in world space from the stall's centre: the outer edge point
@@ -96,12 +207,29 @@ public enum PitGeneration {
         guard let side = pits.side else { return [] }
         var garages: [Garage] = []
         let half = (pits.stallLength - parameters.gap) / 2
+        let mains = geometry.segments.indices.filter { geometry.segments[$0].role == .main }
+        let lap = mains.reduce(Float(0)) { $0 + geometry.segments[$1].length }
         for stall in pits.positions where geometry.segments.indices.contains(stall.segment) {
-            let main = geometry.segments[stall.segment]
-            let (outer, outerIsZero) = RoadGeneration.outerEdge(geometry, main: stall.segment, side: side)
+            // The pit model counts a stall's distance on from the segment
+            // the stall before it was in, and where the segments are
+            // shorter than a stall that runs past the segment's end. It is
+            // a distance round the lap all the same, and the cars stop by
+            // it; held to the segment's length, the garages stood at the
+            // segments' joins, eleven metres apart and then sixteen, and
+            // one overlapped the next.
+            var index = stall.segment, metres = max(stall.toStart, 0)
+            if geometry.segments[index].role == .main, lap > 0, metres > geometry.segments[index].length {
+                let distance = (geometry.segments[index].distanceFromStart + metres).truncatingRemainder(dividingBy: lap)
+                if let found = mains.last(where: { geometry.segments[$0].distanceFromStart <= distance }) {
+                    index = found
+                    metres = distance - geometry.segments[found].distanceFromStart
+                }
+            }
+            let main = geometry.segments[index]
+            let (outer, outerIsZero) = RoadGeneration.outerEdge(geometry, main: index, side: side)
             // The pit model stores toStart in metres even on curves; the
             // geometry queries take the segment parameter.
-            let metres = min(max(stall.toStart, 0), max(main.length, 0.01))
+            metres = min(metres, max(main.length, 0.01))
             let s = main.curve == .straight || main.radius <= 0 ? metres : metres / main.radius
             let width = geometry.width(segment: outer, toStart: s)
             let edgeLocal = TrackLocalPosition(segment: outer, toStart: s, toRight: outerIsZero ? 0 : width)
@@ -115,14 +243,34 @@ public enum PitGeneration {
             outward /= outwardLength
             // Tangent along the lane: perpendicular to outward, oriented with
             // the track's direction of travel.
-            let heading = geometry.tangent(TrackLocalPosition(segment: stall.segment, toStart: s, toRight: 0))
+            let heading = geometry.tangent(TrackLocalPosition(segment: index, toStart: s, toRight: 0))
             var tangent = SIMD2(cos(heading), sin(heading))
             tangent -= outward * simd_dot(tangent, outward)
             let tangentLength = simd_length(tangent)
             guard tangentLength > 1e-5 else { continue }
             tangent /= tangentLength
-            let laneA = SIMD3(edge.x - tangent.x * half, edge.y - tangent.y * half, z)
-            let laneB = SIMD3(edge.x + tangent.x * half, edge.y + tangent.y * half, z)
+            // The lane is not level, and a garage is a stall long: each end
+            // stands at the height the lane's edge has there. Built level
+            // at the height of its middle, a garage on Aalborg's climb had
+            // one end in the air and the other three quarters of a metre
+            // under the grass.
+            func heightAlong(_ offset: Float) -> Float {
+                guard lap > 0, geometry.segments[index].role == .main else { return z }
+                var distance = (main.distanceFromStart + metres + offset).truncatingRemainder(dividingBy: lap)
+                if distance < 0 { distance += lap }
+                guard let found = mains.last(where: { geometry.segments[$0].distanceFromStart <= distance }) else { return z }
+                let segment = geometry.segments[found]
+                let along = min(max(distance - segment.distanceFromStart, 0), max(segment.length, 0.01))
+                let (edgeSegment, edgeIsZero) = RoadGeneration.outerEdge(geometry, main: found, side: side)
+                let t = segment.curve == .straight || segment.radius <= 0 ? along : along / segment.radius
+                let h = geometry.height(TrackLocalPosition(segment: edgeSegment, toStart: t,
+                                                           toRight: edgeIsZero ? 0 : geometry.width(segment: edgeSegment, toStart: t)))
+                // A stall's end is never far from its middle's height.
+                return h.isFinite && abs(h - z) < half ? h : z
+            }
+            // `tangent` runs with the track, so its far end is further round the lap.
+            let laneA = SIMD3(edge.x - tangent.x * half, edge.y - tangent.y * half, heightAlong(-half))
+            let laneB = SIMD3(edge.x + tangent.x * half, edge.y + tangent.y * half, heightAlong(half))
             let back = SIMD3(outward.x, outward.y, 0) * parameters.depth
             garages.append(Garage(floor: [laneA, laneB, laneB + back, laneA + back]))
         }
@@ -139,34 +287,31 @@ public enum PitGeneration {
     /// pier to pier; the band is one tile up whatever its height, and a
     /// number plate shows its own figure's part of the sheet.
     public static func build(_ garage: Garage, number: Int, parameters p: Parameters, into groups: inout [GeneratedGeometry]) {
-        let f = garage.floor
-        let up = SIMD3<Float>(0, 0, 1)
-        let blockwork = 0, door = 1, fascia = 2, numbers = 3, roofing = 4, interior = 5
-        // Toward the lane, and to the right as the front is looked at.
-        var front = SIMD3(f[0].x - f[3].x, f[0].y - f[3].y, 0)
-        let frontLength = simd_length(front)
-        guard frontLength > 1e-5 else { return }
-        front /= frontLength
-        let right = simd_cross(up, front)
-        // The front's left end, seen from the lane, is whichever lane-side
-        // corner lies against `right`.
-        let leftEnd = simd_dot(f[1] - f[0], right) > 0 ? f[0] : f[1]
-        let length = simd_length(f[1] - f[0])
-        func point(_ along: Float, _ out: Float, _ z: Float) -> SIMD3<Float> { leftEnd + right * along + front * out + up * z }
+        guard let layout = Layout(garage, number: number, parameters: p) else { return }
+        // For the faces' normals: across the front on the level, whatever the lane's slope.
+        let up = layout.frame.up, front = layout.frame.front, right = simd_cross(layout.frame.up, layout.frame.front)
+        let length = layout.length, recess = layout.recess
+        let blockwork = 0, door = 1, fascia = 2, numbers = 3, roofing = 4, interior = 5, floor = 6, lamps = 7
+        func point(_ along: Float, _ out: Float, _ z: Float) -> SIMD3<Float> { layout.frame.point(SIMD3(along, out, z)) }
         /// A quad given as four corners in order round it, with a coordinate each.
         func quad(_ group: Int, _ corners: [SIMD3<Float>], _ uvs: [SIMD2<Float>], normal: SIMD3<Float>) {
             let base = UInt32(groups[group].positions.count)
+            let face = simd_cross(corners[1] - corners[0], corners[2] - corners[0])
+            // The face's own normal, turned the way it was asked to look:
+            // on a climbing lane a level face is not quite level.
+            let size = simd_length(face)
+            let exact = size > 1e-9 ? face / size * (simd_dot(face, normal) < 0 ? -1 : 1) : normal
             groups[group].positions += corners
-            groups[group].normals += Array(repeating: normal, count: 4)
+            groups[group].normals += Array(repeating: exact, count: 4)
             groups[group].uv0 += uvs
-            groups[group].indices += [base, base + 1, base + 2, base, base + 2, base + 3]
-            RoadGeneration.orient(&groups[group], from: base)
+            groups[group].indices += simd_dot(face, normal) < 0
+                ? [base, base + 2, base + 1, base, base + 3, base + 2] : [base, base + 1, base + 2, base, base + 2, base + 3]
         }
         /// An upright face across the front, `out` from the piers' face, in metres along and up.
-        func face(_ group: Int, from a: Float, to b: Float, out: Float, z0: Float, z1: Float, v: ClosedRange<Float>? = nil) {
+        func face(_ group: Int, from a: Float, to b: Float, out: Float, z0: Float, z1: Float, v: ClosedRange<Float>? = nil, facing: Float = 1) {
             let v = v ?? z0 ... z1
             quad(group, [point(a, out, z0), point(b, out, z0), point(b, out, z1), point(a, out, z1)],
-                 [SIMD2(a, v.lowerBound), SIMD2(b, v.lowerBound), SIMD2(b, v.upperBound), SIMD2(a, v.upperBound)], normal: front)
+                 [SIMD2(a, v.lowerBound), SIMD2(b, v.lowerBound), SIMD2(b, v.upperBound), SIMD2(a, v.upperBound)], normal: front * facing)
         }
         /// An upright face running back from the piers' face at one place along the front.
         func reveal(_ group: Int, at along: Float, from near: Float, to far: Float, z0: Float, z1: Float, facing: Float) {
@@ -179,52 +324,62 @@ public enum PitGeneration {
                  [SIMD2(a, near), SIMD2(b, near), SIMD2(b, far), SIMD2(a, far)], normal: up * facing)
         }
 
-        // The front runs on past the footprint by half the gap and a little,
-        // to meet the next garage's.
         let over = p.gap / 2 + 0.02
-        let count = bays(length: length, parameters: p)
-        let bay = length / Float(count)
-        let recess = max(p.recess, 0), pier = min(max(p.pier, 0.1), bay * 0.6)
-        let open = raisedBay(number: number, bays: count, parameters: p)
-        var edges: [(left: Float, right: Float)] = []
-        for k in 0 ... count {
-            let centre = Float(k) * bay
-            edges.append((k == 0 ? -over : centre - pier / 2, k == count ? length + over : centre + pier / 2))
-        }
-        for (k, edge) in edges.enumerated() {
+        let count = layout.piers.count - 1
+        for (k, edge) in layout.piers.enumerated() {
             // The pier's face, and its sides where a door is set back beside it.
-            face(blockwork, from: edge.left, to: edge.right, out: 0, z0: -p.footing, z1: p.doorHeight)
-            if k > 0 { reveal(blockwork, at: edge.left, from: -recess, to: 0, z0: 0, z1: p.doorHeight, facing: -1) }
-            if k < count { reveal(blockwork, at: edge.right, from: -recess, to: 0, z0: 0, z1: p.doorHeight, facing: 1) }
+            face(blockwork, from: edge.lowerBound, to: edge.upperBound, out: 0, z0: -p.footing, z1: p.doorHeight)
+            if k > 0 { reveal(blockwork, at: edge.lowerBound, from: -recess, to: 0, z0: 0, z1: p.doorHeight, facing: -1) }
+            if k < count { reveal(blockwork, at: edge.upperBound, from: -recess, to: 0, z0: 0, z1: p.doorHeight, facing: 1) }
             guard k < count else { continue }
             // The door between this pier and the next, the underside of the
             // band over it, and the sill under it: without one, the ground
             // in the doorway was whatever the terrain is there, and that
             // is grass.
-            let next = edges[k + 1].left
-            level(blockwork, from: edge.right, to: next, near: -recess, far: 0, z: p.doorHeight, facing: -1)
-            level(blockwork, from: edge.right, to: next, near: -recess, far: 0.05, z: 0.03, facing: 1)
-            face(blockwork, from: edge.right, to: next, out: 0.05, z0: -p.footing, z1: 0.03)
-            guard k == open else {
-                face(door, from: edge.right, to: next, out: -recess, z0: 0, z1: p.doorHeight)
-                continue
+            let next = layout.piers[k + 1].lowerBound
+            level(blockwork, from: edge.upperBound, to: next, near: -recess, far: 0, z: p.doorHeight, facing: -1)
+            level(blockwork, from: edge.upperBound, to: next, near: -recess, far: 0.05, z: 0.03, facing: 1)
+            face(blockwork, from: edge.upperBound, to: next, out: 0.05, z0: -p.footing, z1: 0.03)
+            // How much of the door is down: all of it, what hangs from the
+            // top of one part raised, or the roll of one that is up.
+            var foot: Float = 0
+            if layout.room?.open.contains(k) == true {
+                foot = p.doorHeight * min(max(layout.use == .manned ? p.lifted : p.raised, 0), 0.95)
             }
-            // A door part raised: what is left of it hangs from the top, and
-            // behind it is the garage, its floor, its walls and its ceiling.
-            let foot = p.doorHeight * min(max(p.raised, 0), 0.95)
-            face(door, from: edge.right, to: next, out: -recess, z0: foot, z1: p.doorHeight)
-            let back = -min(max(p.depth - 0.3, recess + 0.5), recess + p.room)
-            face(interior, from: edge.right, to: next, out: back, z0: 0, z1: p.doorHeight)
-            reveal(interior, at: edge.right, from: back, to: -recess, z0: 0, z1: p.doorHeight, facing: 1)
-            reveal(interior, at: next, from: back, to: -recess, z0: 0, z1: p.doorHeight, facing: -1)
+            face(door, from: edge.upperBound, to: next, out: -recess, z0: foot, z1: p.doorHeight)
+        }
+        if let room = layout.room {
+            // Behind the open doors is the garage: its back and its sides,
+            // its floor and its ceiling. Where the room is the whole
+            // garage the piers stand in front of it, and their backs are
+            // never seen from the lane.
+            face(interior, from: room.left, to: room.right, out: room.back, z0: 0, z1: p.doorHeight)
+            reveal(interior, at: room.left, from: room.back, to: room.front, z0: 0, z1: p.doorHeight, facing: 1)
+            reveal(interior, at: room.right, from: room.back, to: room.front, z0: 0, z1: p.doorHeight, facing: -1)
+            level(interior, from: room.left, to: room.right, near: room.back, far: room.front, z: p.doorHeight, facing: -1)
             // The floor rises a little to the back. The ground outside is
             // not levelled for the building, and where it climbed behind
             // the lane it came up through a level floor as grass.
-            let rise = (-recess - back) * p.floorRise
-            quad(interior, [point(edge.right, -recess, 0.03), point(next, -recess, 0.03), point(next, back, 0.03 + rise), point(edge.right, back, 0.03 + rise)],
-                 [SIMD2(edge.right, -recess), SIMD2(next, -recess), SIMD2(next, back), SIMD2(edge.right, back)],
+            quad(floor, [point(room.left, room.front, room.floor(room.front)), point(room.right, room.front, room.floor(room.front)),
+                         point(room.right, room.back, room.floor(room.back)), point(room.left, room.back, room.floor(room.back))],
+                 [SIMD2(room.left, room.front), SIMD2(room.right, room.front), SIMD2(room.right, room.back), SIMD2(room.left, room.back)],
                  normal: simd_normalize(up + front * p.floorRise))
-            level(interior, from: edge.right, to: next, near: back, far: -recess, z: p.doorHeight, facing: -1)
+            // Lights along the ceiling: one inside each open door, and
+            // another further back where the room goes that far.
+            let cell = PitFurnishing.kitCell("lamp")
+            let z = p.doorHeight - p.lampDrop
+            for k in room.open {
+                let middle = (room.bays[k].lowerBound + room.bays[k].upperBound) / 2
+                for out in [room.front - 1.5, room.front - 4.3] where out - p.lamp.y - 1 > room.back {
+                    let a = middle - p.lamp.x / 2, b = middle + p.lamp.x / 2
+                    func uv(_ s: Float, _ t: Float) -> SIMD2<Float> { PitFurnishing.place(cell, s, t) }
+                    quad(lamps, [point(a, out, z), point(b, out, z), point(b, out - p.lamp.y, z), point(a, out - p.lamp.y, z)],
+                         [uv(0, 0.3), uv(1, 0.3), uv(1, 0.7), uv(0, 0.7)], normal: -up)
+                    // Its near side, which is what the lane sees most of.
+                    quad(lamps, [point(a, out, z), point(b, out, z), point(b, out, p.doorHeight), point(a, out, p.doorHeight)],
+                         [uv(0, 0.3), uv(1, 0.3), uv(1, 0.0), uv(0, 0.0)], normal: front)
+                }
+            }
         }
         // The band over the doors: once up it, whatever its height.
         face(fascia, from: -over, to: length + over, out: 0, z0: p.doorHeight, z1: p.height, v: 0 ... 1)

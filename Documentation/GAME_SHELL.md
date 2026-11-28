@@ -617,8 +617,10 @@ A garage is now built as one is, and of sets made for it
   band and the doors; it is mineral felt in metre strips with a line of
   tar along each lap (*roofing*), seen from the high cameras.
 - One garage in three has **a door part raised**, and not the same bay
-  each time. Behind it is a room, the same blockwork drawn a quarter as
-  light, because nothing but the door's opening lights it.
+  each time. Behind it is a room, the same blockwork drawn less than half
+  as light, under its own lights and not the sky's. (One in three more is
+  in use, with all its doors up: *Pit crews and what they work with*
+  below.)
 
 A garage's footprints still stand thirty centimetres apart; the end
 piers, the band and the roof run on across the gap, so from the lane the
@@ -633,9 +635,127 @@ that hour and of either sign. A six-car race in the window holds 60, and
 starts in 2.8 s once the five sets' encodes are cached (5.3 s the first
 time).
 
-Not done: the garages are empty, with nobody and nothing in them; a
-raised door shows a dark room and no car. Every garage is the same white
-and red, whoever's it is.
+Not done: every building is the same white and red, whoever's garage it
+is. (The garages are no longer empty: see the next section.)
+
+### Pit crews and what they work with
+
+The garages were built and stood empty. Of every three, one is now **in
+use**: all its doors are up, it is one room behind them with its lights
+on, and its crew and their kit are in it. The next has one door part
+raised with a little under it, and the third is shut
+(`PitGeneration.use`). The first garage of the row is the first car's, and
+is in use.
+
+**The crew** are solid figures, not pictures on cards: each is built limb
+by limb through its joints (`PitFurnishing.figure`), a tube for the suit
+from the fork to the collar, one for each arm and each leg, mitred where it
+bends, boots, and a helmet, about four hundred triangles. So a figure is
+a figure from down the lane as well as from in front of it. There are five
+ways of standing: arms at the sides, arms folded, hands on hips, down on
+the heels at the tyres, and ready with a wheel gun. Five or six to a
+garage: two waiting in the car's doorway, one down at the tyres, one with
+the gun, one at the cabinet with his back to the lane, and sometimes one
+more at the bench. Heights, the turn of a head and the angle each stands
+at vary, and are the same for the same garage every time.
+
+Everybody wears a helmet with its visor down, as a pit lane's rules have
+it, and that is as well: a face is the one thing a generated sheet cannot
+draw.
+
+They are drawn from one sheet (*pit-crew*), four teams side by side, a
+team to a garage in turn: red with white, blue with yellow, black with
+orange, white with green. For each team: the helmet with its visor, vents
+and the roll at its neck; the top of the suit with a band of the trim
+round the chest, panels down the sides, a yoke, a collar, a gathered belt,
+a zip, a sponsor's patch, and the team's name across the back as a white
+panel of blocks; a sleeve and a leg with the trim down the outside, a
+pad on the knee, creases gathered at elbow and knee, a cuff, and a black
+glove or a laced boot at the foot of the strip.
+
+**The kit** is one sheet too (*pit-kit*), sixteen cells, a thing to a
+cell, and each thing shows its own:
+
+- **tyres** lying in stacks of three and four inside the door: slicks
+  edge on, round at the shoulder, with the rubber they have picked up and
+  the tyre man's chalk on them, and from above the top one on its wheel,
+  five spokes, a centre nut and the maker's name round the sidewall in
+  yellow. The front row is in its **blankets**, quilted charcoal piped in
+  orange. More stand bare against the back wall;
+- a **roller cabinet** out on the floor: seven lacquered drawers with a
+  pull to each, pressed sides, a ribbed mat on top with the spanners left
+  on it;
+- a **bench** along the back, four cabinets under a beech top, with
+  flight cases on it and a timing screen on a stand;
+- two **gas bottles** inside the outer pier, a **fuel drum** or two with
+  the flame in its diamond, an **extinguisher** at each side of the car's
+  bay, and a **lever jack** lying ready beside it.
+
+The car's bay, the middle one, is kept clear. Which side has the tyres
+and which the bench changes from garage to garage.
+
+**The room.** Its floor is a set of its own (*garage-floor*): grey floor
+paint over concrete, worn through where feet and trolleys go, the black a
+tyre leaves turned on the spot, wiped oil, a saw cut. Its occlusion is
+written low, because a floor under a roof sees a doorway's worth of sky:
+without that a grey floor indoors was lit as open ground and was the
+sky's blue. Each open bay has ceiling lights, cut from the kit sheet and
+lit: the generated scenery's instance has its first light channel on
+(`TrackSurfaceAssembly.pitLampChannel`), which is how a car's lamps are
+lit. Nothing in the renderer lights a room from its ceiling, so the floor
+and the walls are also given a little of that light back as a flat term
+(`pitLampFill`). It does not rain indoors.
+
+**Where the garages stand.** Two things the open doors showed up, both
+older than the crews:
+
+- The pit model counts a stall's distance on from the segment the stall
+  before it was in, and where a circuit's segments are shorter than a
+  stall that distance runs past the segment's end. The garages held it to
+  the segment's length, so they stood at the segments' joins: on
+  E-Track 3 eleven metres apart and then sixteen, each third one
+  overlapping its neighbour by a bay, and none of them quite where its
+  car stops. Shut doors hid it. They are now a stall apart, at the stalls.
+- A garage was built level, at the height of its middle. Aalborg's pit
+  lane climbs a metre and a half in a stall: one end of each garage stood
+  in the air and the other was under the grass, which came up through an
+  open floor. A garage now runs with its lane (`PitGeneration.Layout`):
+  its floor, doors, band and roof climb with it, uprights stay upright,
+  and each garage begins at the height the last ended at. What stands in
+  it stands on that floor.
+
+**Cost.** What is in a garage is two draws, its crew and its kit, made a
+garage at a time and drawn only within two hundred metres
+(`pitContentsDistance`), so away from the pits it costs nothing.
+On E-Track 3 fourteen of the twenty garages have something in them:
+18,000 triangles of crew and 19,000 of kit in all, 5,200 in the fullest
+garage. Facing the row from the start line the frame has 4,600 triangles
+and four draws more than the previous commit's; looking down the lane
+from the grid, 20,700 and fourteen. The crew throw shadows, standing in
+the doorways where the sun comes in; the kit is under the roof's and
+throws none.
+
+The frame time could not be told from the previous commit's. Taken
+alternately, seven runs a side, on battery with the machine busy, those
+views read 11.2 to 12.2 ms, 12.3 to 12.1 (Aalborg) and 11.9 to 12.1,
+with single runs on either side anywhere from 6.7 to 15.9: no evidence
+of a cost, and no proof there is none. A six-car race in the window
+holds 60 with either build and starts in about three seconds with either
+(2.8 to 3.0 s, and one slow start each in three); the first start after
+the three sets were installed took 6.7 s while they were encoded.
+
+`--frame-cost` has two more switches: `--garage N` looks at the Nth
+garage from the lane in front of it (`--from METRES`, `--aside METRES`),
+and with it `--garage-plan` lists the row: each garage's length, how far
+it is to the next, how much the lane climbs along it, and how many
+triangles stand in the open ones.
+
+Not done: the crew stand where they are. Nobody comes out to a car that
+stops, changes its tyres or fills it; a pit stop is still the car alone
+in its stall. Which garages are in use does not follow which cars are in
+the race: it is every third, beginning with the first. The helmets are
+all one shape. The figures are jointed tubes and read as people at the
+distance a pit lane is seen from, and as mannequins from a few metres.
 
 ## A field of different cars
 

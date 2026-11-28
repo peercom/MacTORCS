@@ -13,7 +13,7 @@ final class PitBuildingTests: XCTestCase {
         PitGeneration.Garage(floor: [SIMD3(0, 0, 0), SIMD3(length, 0, 0), SIMD3(length, depth, 0), SIMD3(0, depth, 0)])
     }
 
-    private func built(number: Int = 2, length: Float = 15, _ change: (inout PitGeneration.Parameters) -> Void = { _ in })
+    private func built(number: Int = 3, length: Float = 15, _ change: (inout PitGeneration.Parameters) -> Void = { _ in })
         -> (groups: [String: GeneratedGeometry], parameters: PitGeneration.Parameters) {
         var parameters = PitGeneration.Parameters()
         change(&parameters)
@@ -114,40 +114,110 @@ final class PitBuildingTests: XCTestCase {
         XCTAssertEqual(under.map { blocks.positions[$0].y }.min()!, -p.overhang, accuracy: 1e-4)
     }
 
-    func testOneGarageInThreeHasADoorPartRaised() {
-        XCTAssertEqual(PitGeneration.raisedBay(number: 1, bays: 3), 0)
-        XCTAssertNil(PitGeneration.raisedBay(number: 2, bays: 3)); XCTAssertNil(PitGeneration.raisedBay(number: 3, bays: 3))
-        XCTAssertEqual(PitGeneration.raisedBay(number: 4, bays: 3), 1)
-        XCTAssertEqual(PitGeneration.raisedBay(number: 7, bays: 3), 2)
-        XCTAssertEqual(PitGeneration.raisedBay(number: 10, bays: 3), 0)
+    func testOfEveryThreeGaragesOneIsInUseAndOneHasADoorPartRaised() {
+        XCTAssertEqual(PitGeneration.use(number: 1, bays: 3), .manned)
+        XCTAssertEqual(PitGeneration.use(number: 2, bays: 3), .ajar(bay: 0))
+        XCTAssertEqual(PitGeneration.use(number: 3, bays: 3), .shut)
+        XCTAssertEqual(PitGeneration.use(number: 4, bays: 3), .manned)
+        XCTAssertEqual(PitGeneration.use(number: 5, bays: 3), .ajar(bay: 1))
+        XCTAssertEqual(PitGeneration.use(number: 8, bays: 3), .ajar(bay: 2))
+        XCTAssertEqual(PitGeneration.use(number: 11, bays: 3), .ajar(bay: 0))
+        XCTAssertEqual(PitGeneration.raisedBay(number: 5, bays: 3), 1)
+        XCTAssertNil(PitGeneration.raisedBay(number: 4, bays: 3)); XCTAssertNil(PitGeneration.raisedBay(number: 6, bays: 3))
         var never = PitGeneration.Parameters(); never.openEvery = 0
-        XCTAssertNil(PitGeneration.raisedBay(number: 1, bays: 3, parameters: never))
+        XCTAssertEqual((1 ... 6).map { PitGeneration.use(number: $0, bays: 3, parameters: never) }, Array(repeating: .shut, count: 6))
+        // Of every two, one is in use and the other shut.
+        var two = PitGeneration.Parameters(); two.openEvery = 2
+        XCTAssertEqual((1 ... 4).map { PitGeneration.use(number: $0, bays: 3, parameters: two) }, [.manned, .shut, .manned, .shut])
+    }
 
-        let (groups, p) = built(number: 4)
+    func testADoorPartRaisedHasARoomBehindIt() {
+        let (groups, p) = built(number: 5)
         let doors = groups["roller-door"]!
         XCTAssertEqual(doors.positions.count, 3 * 4)
         // The middle door hangs from the band with its foot part way up; its
         // laths still count from the floor.
         let feet = stride(from: 0, to: 12, by: 4).map { doors.positions[$0 ..< $0 + 4].map(\.z).min()! }
         XCTAssertEqual(feet.filter { $0 == 0 }.count, 2)
-        let raised = try! XCTUnwrap(feet.first { $0 > 0 })
-        XCTAssertEqual(raised, p.doorHeight * p.raised, accuracy: 1e-4)
+        XCTAssertEqual(feet[1], p.doorHeight * p.raised, accuracy: 1e-4)
         XCTAssertTrue(doors.uv0.indices.allSatisfy { abs(doors.uv0[$0].y - doors.positions[$0].z) < 1e-5 })
-        // Behind it: a back wall, two sides, a floor and a ceiling, all
-        // looking into the room, none of it outside the building.
+        // Behind it: a back wall, two sides and a ceiling, all looking
+        // into the room, none of it outside the building.
         let room = groups["interior"]!
-        XCTAssertEqual(room.positions.count, 5 * 4)
+        XCTAssertEqual(room.positions.count, 4 * 4)
         XCTAssertTrue(room.positions.allSatisfy { $0.y >= p.recess - 1e-4 && $0.y <= p.depth && $0.z >= 0 && $0.z <= p.doorHeight + 1e-4 })
-        // Its floor is just above the ground at the door and rises to the
-        // back, over ground that was not levelled for it.
-        let floor = room.positions.indices.filter { room.normals[$0].z > 0.9 }
-        XCTAssertEqual(floor.count, 4)
-        XCTAssertEqual(floor.map { room.positions[$0].z }.min()!, 0.03, accuracy: 1e-4)
-        XCTAssertEqual(floor.map { room.positions[$0].z }.max()!, 0.03 + p.room * p.floorRise, accuracy: 1e-3)
-        let centre = room.positions.reduce(SIMD3<Float>.zero, +) / Float(room.positions.count)
+        // Its floor, of its own set, is just above the ground at the door
+        // and rises to the back, over ground that was not levelled for it.
+        let floor = groups["floor"]!
+        XCTAssertEqual(floor.positions.count, 4)
+        XCTAssertTrue(floor.normals.allSatisfy { $0.z > 0.9 })
+        XCTAssertEqual(floor.positions.map(\.z).min()!, 0.03, accuracy: 1e-4)
+        XCTAssertEqual(floor.positions.map(\.z).max()!, 0.03 + p.room * p.floorRise, accuracy: 1e-3)
+        // As wide as its bay's opening, and no wider.
+        XCTAssertEqual(floor.positions.map(\.x).max()! - floor.positions.map(\.x).min()!, 5 - p.pier, accuracy: 1e-3)
+        let centre = (room.positions + floor.positions).reduce(SIMD3<Float>.zero, +) / Float(room.positions.count + 4)
         for quad in stride(from: 0, to: room.positions.count, by: 4) {
             let middle = room.positions[quad ..< quad + 4].reduce(SIMD3<Float>.zero, +) / 4
             XCTAssertGreaterThan(simd_dot(room.normals[quad], centre - middle), 0, "a wall of the room looks into it")
+        }
+        // One light, inside the door: its face and its near side.
+        XCTAssertEqual(groups["lamps"]!.positions.count, 2 * 4)
+    }
+
+    func testAGarageInUseHasAllItsDoorsUpAndIsOneRoom() {
+        let (groups, p) = built(number: 1)
+        let doors = groups["roller-door"]!
+        XCTAssertEqual(doors.positions.count, 3 * 4)
+        // What is left of each door is its roll, under the band.
+        for quad in stride(from: 0, to: 12, by: 4) {
+            XCTAssertEqual(doors.positions[quad ..< quad + 4].map(\.z).min()!, p.doorHeight * p.lifted, accuracy: 1e-4)
+        }
+        // The room is the whole garage, inside its walls, to its back.
+        let floor = groups["floor"]!
+        XCTAssertEqual(floor.positions.count, 4)
+        XCTAssertEqual(floor.positions.map(\.x).min()!, p.wall, accuracy: 1e-4)
+        XCTAssertEqual(floor.positions.map(\.x).max()!, 15 - p.wall, accuracy: 1e-4)
+        XCTAssertEqual(floor.positions.map(\.y).max()!, p.depth - 0.3, accuracy: 1e-4)
+        XCTAssertEqual(groups["interior"]!.positions.count, 4 * 4)
+        // Two lights to a bay, hanging just under the ceiling and looking
+        // down, each cut from the kit sheet's lamp.
+        let lamps = groups["lamps"]!
+        XCTAssertEqual(lamps.positions.count, 3 * 2 * 2 * 4)
+        XCTAssertTrue(lamps.positions.allSatisfy { $0.z >= p.doorHeight - p.lampDrop - 1e-4 && $0.z <= p.doorHeight + 1e-4 })
+        let cell = PitFurnishing.kitCell("lamp")
+        XCTAssertTrue(lamps.uv0.allSatisfy { $0.x > cell.origin.x && $0.x < cell.origin.x + cell.size.x
+                                                && $0.y > cell.origin.y && $0.y < cell.origin.y + cell.size.y })
+        XCTAssertEqual(lamps.normals.filter { $0.z < -0.99 }.count, 3 * 2 * 4)
+    }
+
+    func testAGarageClimbsWithItsLane() throws {
+        // The lane rises a metre and a half along the stall: the far end
+        // of the front stands that much higher than the near one.
+        let floor: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(15, 0, 1.5), SIMD3(15, 7, 1.5), SIMD3(0, 7, 0)]
+        let layout = try XCTUnwrap(PitGeneration.Layout(PitGeneration.Garage(floor: floor), number: 3, parameters: .init()))
+        XCTAssertEqual(layout.slope, 0.1, accuracy: 1e-5)
+        XCTAssertEqual(layout.length, 15, accuracy: 1e-4)
+        var groups = [GeneratedGeometry](repeating: GeneratedGeometry(), count: PitGeneration.materials.count)
+        PitGeneration.build(PitGeneration.Garage(floor: floor), number: 3, parameters: .init(), into: &groups)
+        // Every door's foot is on the lane where it stands, and its sides
+        // are upright.
+        let doors = groups[1], p = PitGeneration.Parameters()
+        for quad in stride(from: 0, to: doors.positions.count, by: 4) {
+            let c = Array(doors.positions[quad ..< quad + 4])
+            XCTAssertEqual(c[0].z, c[0].x * 0.1, accuracy: 1e-4); XCTAssertEqual(c[1].z, c[1].x * 0.1, accuracy: 1e-4)
+            XCTAssertEqual(c[3].x, c[0].x, accuracy: 1e-5); XCTAssertEqual(c[2].x, c[1].x, accuracy: 1e-5)
+            XCTAssertEqual(c[3].z - c[0].z, p.doorHeight, accuracy: 1e-4)
+        }
+        // The roof runs with it, and looks straight up its own slope.
+        let roof = groups[4]
+        XCTAssertEqual(roof.positions.map(\.z).max()! - roof.positions.map(\.z).min()!, 0.1 * (15 + 2 * (p.gap / 2 + 0.02)), accuracy: 1e-3)
+        XCTAssertTrue(roof.normals.allSatisfy { abs(simd_length($0) - 1) < 1e-4 && $0.x < -0.05 && $0.z > 0.99 })
+        // Faces agree with their normals all the same.
+        for g in groups {
+            for i in stride(from: 0, to: g.indices.count, by: 3) {
+                let a = g.positions[Int(g.indices[i])], b = g.positions[Int(g.indices[i + 1])], c = g.positions[Int(g.indices[i + 2])]
+                XCTAssertGreaterThan(simd_dot(simd_cross(b - a, c - a), g.normals[Int(g.indices[i])]), 0)
+            }
         }
     }
 

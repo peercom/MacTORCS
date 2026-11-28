@@ -123,7 +123,9 @@ public final class SessionRenderResources {
     public func staticInstances() -> [RenderInstance] {
         var instances = [RenderInstance(resource: Self.sceneryResource)]
         if let terrainResource {
-            instances.append(RenderInstance(resource: terrainResource))
+            // The generated scenery's lights are on: a garage's ceiling
+            // lights are of its first channel.
+            instances.append(RenderInstance(resource: terrainResource, lightState: SIMD4(1, 0, 0, 0)))
         }
         return instances
     }
