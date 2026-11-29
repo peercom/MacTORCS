@@ -511,7 +511,8 @@ a sweep, a nose, a hoop, a belt), fine lines of a third, and a race number
 in a white disc on each door and on the bonnet (`CarLivery`). A driver is
 the same colours and the same number in every race and on every model:
 fourteen sets of colours, then the same again in other patterns, eighty
-designs before one repeats. The player's car is as its model was painted.
+designs before one repeats. The player's car is as its model was painted
+unless they choose otherwise (*The player's own*, below).
 
 A livery is a second picture made from the model's own, and it is made on
 the car, not on the picture:
@@ -529,6 +530,10 @@ the car, not on the picture:
   near its own tone, or every grille would be bodywork. Black is counted
   last: five models draw their floors and arches with black stretched over
   half the picture, and were first read as black cars and left unpainted.
+  A second paint is a colour or a white, never a grey: the 406's windows
+  are painted on its picture in grey, a twentieth of it, and were
+  repainted with its doors. And nothing in deep shade is paint: what is
+  that dark is a window's seal as often as a door.
 - **What was stuck on it.** Lettering, numbers, flames and marbling are
   white or coloured and are not paint: they are painted over, with the
   dark line round a white figure and the black figure in a white disc
@@ -536,16 +541,23 @@ the car, not on the picture:
   its panels and its vents, and so does anything on its nose or tail,
   where lamps are painted. Where two paints met, the texels between are
   neither, and each edge of the old design was a line on the new: a texel
-  with plenty of two paints about it is paint.
+  with plenty of two paints about it is paint. White and grey are judged
+  together, and a colour must be a colour: the light edge of a painted
+  window is not a white sticker, nor a dark grey texel with a little blue
+  in it a blue one. Either took the black line round the window off with
+  it, in dashes.
 - **The picture.** Read once per model at its own size, painted per
   driver at 1024 texels at least (`enlargement`): a number on a car whose
-  picture is 256 across was a smudge. Past each island's edge the picture
-  is given the edge's colour, because the smaller copies a distant car is
-  drawn with mix in what lies there, and that was the old paint.
+  picture is 256 across was a smudge. Past each island's edge, where the
+  picture was the old paint, it is given the edge's new colour, because
+  the smaller copies a distant car is drawn with mix in what lies there.
+  What is drawn there and is not paint stays: a line round a window lies
+  just outside the island that shows it.
 - **Three that keep their stickers.** The rally cars' pictures are
   photographs 256 across, more sticker than paint; with the stickers off
-  they were patches. Their commonest paint is changed for the driver's
-  colour and the rest is left (`Reading.busy`).
+  they were patches. One paint is changed for the driver's colour, the
+  commonest that is a colour, and the rest is left (`Reading.busy`): the
+  Lancer's red chevrons become the driver's, on its white.
 
 Each livery is one more body in the renderer with the geometry shared and
 the picture its own (`SessionRenderResources.liveries`), block-compressed
@@ -565,7 +577,21 @@ the window a race of six cars of four models, five of them in liveries
 (`--autoplay` now says how many), held 60 fps and started in 3.6 s the
 first time and 2.7 s after.
 
-Not done: the player cannot choose colours. A black number painted
+**The player's own.** The car screen has a row for it (`LiveryPicker`):
+the car as painted, or one of the fourteen sets of colours, a pattern and
+a number from 1 to 99, kept between launches (`PlayerLivery`). The driver
+whose colours the player takes races in a fifteenth set kept for that, and
+one whose number it is in 99, so nobody else's car changes
+(`CarLivery.design(entrant:beside:)`). The car's picture on the screen is
+drawn again in the livery: a second copy of the game renders it in the
+background, as the library's pictures were made (1.8 s), the last picture
+stays up meanwhile, and the newest two dozen are kept in the caches
+(`LiveryPreview`). `--render-preview` takes `--livery-colours`,
+`--livery-pattern` and `--livery-number` for it. In the window a race of
+six cars, the player's in a livery with the rest, held 60 fps and started
+in 2.6 s once the pictures were kept.
+
+Not done: a black number painted
 straight on the paint stays (TRB1 No. 7's 31), being no different from a
 vent; so does lettering on a nose or tail. The classics and the rally cars
 draw both sides from one picture, where a number would read backwards on
@@ -577,8 +603,31 @@ Every paint has the same gloss.
 from round it (`--orbit-distance`, `--orbit-height`, `--orbit-back`),
 `--field N` stands N cars on the grid in their liveries, `--livery N`
 puts the one car in entrant N's, `--plain` leaves them all as painted, and
-`--livery-report` says what the baker made of the car. `TORCS_LIVERY_FRESH`
-in the environment paints again whatever is kept.
+`--livery-report` says what the baker made of the car and how coarse its
+mesh is (with `--livery-dump FILE.png`, the picture itself).
+`TORCS_LIVERY_FRESH` in the environment paints again whatever is kept.
+
+### Coarse cars keep their shape
+
+Every car's body was Loop-subdivided twice (`MeshSubdivision`). That
+draws each vertex toward its neighbours, which on a touring car of five
+thousand triangles is a millimetre and on a car of fifteen hundred is the
+car. The Daytona's roof sank until its cabin's lining stood through its
+windows as white frames, and its bumpers melted; the rally cars' doors
+dented where creased edges met smooth ones; the NSX, six hundred
+triangles, lost its nose. Six of the twenty-two are that coarse, by the
+mean length of their edges: over 0.2 m (the NSX 0.39, the rally cars
+0.28, the Daytona and the Dino 0.20 to 0.24) where the rest are 0.19 and
+under.
+
+Those six are now left as their artists made them and only shaded
+smooth, each normal the average of the faces about its vertex within
+fifty degrees of its own (`MeshSubdivision.refine`, `smooth`). They are
+angular, as they always were, and whole. Wheels are not judged: a wheel
+is modelled a unit across and its edges say nothing.
+
+The library's car pictures had been made with the fault in them and were
+made again, all twenty-two.
 
 ### Advertising: boards, banners and painted walls
 

@@ -269,6 +269,7 @@ import TORCSInput
         session.selectedSessionKind=plan.kind;session.selectedLaps=plan.laps;session.selectedCars=plan.cars
         session.wet=plan.conditions == .wet;session.rain=plan.conditions == .rain;session.overcast=plan.conditions == .overcast
         session.opponentPace=plan.difficulty.pace
+        session.playerLivery=PlayerLivery.shared.design
         // An unattended check's choices are not the player's.
         if !CommandLine.arguments.contains("--autoplay") { UserDefaults.standard.set(plan.difficulty.rawValue,forKey:"difficulty") }
         // Who drives what: the distinct rival models after the player's,

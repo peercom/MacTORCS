@@ -28,8 +28,14 @@ import TORCSTrackMesh
                 let parts=arguments[index+5].split(separator:"x").compactMap { Int($0) }
                 if parts.count==2,parts.allSatisfy({ (64...4096).contains($0) }) { width=parts[0];height=parts[1] }
             }
+            // `--livery-colours N --livery-pattern N --livery-number N`: the car in that livery.
+            func value(_ flag: String) -> Int? { arguments.firstIndex(of:flag).flatMap { $0+1<arguments.count ? Int(arguments[$0+1]):nil } }
+            let livery=value("--livery-colours").flatMap { colours in
+                CarLivery.design(colours:colours,pattern:CarLivery.Pattern(rawValue:UInt8(clamping:value("--livery-pattern") ?? 0)) ?? .stripes,
+                                 number:value("--livery-number") ?? 1)
+            }
             try render(subject,track:URL(fileURLWithPath:arguments[index+2]),car:URL(fileURLWithPath:arguments[index+3]),
-                       output:URL(fileURLWithPath:arguments[index+4]),width:width,height:height)
+                       output:URL(fileURLWithPath:arguments[index+4]),width:width,height:height,livery:livery)
             exit(0)
         } catch { FileHandle.standardError.write(Data("torcs: \(error)\n".utf8));exit(2) }
     }
@@ -78,6 +84,24 @@ import TORCSTrackMesh
                 let atlas=CarLivery.atlas(of:scene) ?? ""
                 let prepared=loaded.textures[atlas]?.pyramid.levels.first.flatMap { CarLivery.Prepared(scene:scene,atlas:atlas,image:$0) }
                 print("livery \(content.car.name): \(atlas) "+(prepared?.report ?? "cannot be painted"))
+                var edges: Float=0,edgeCount=0,triangles=0
+                for batch in scene.batches {
+                    let v=batch.mesh.vertices,i=batch.mesh.indices
+                    for t in stride(from:0,to:i.count-2,by:3) {
+                        triangles += 1
+                        for k in 0..<3 { edges += simd_distance(v[Int(i[t+k])].position,v[Int(i[t+(k+1)%3])].position);edgeCount += 1 }
+                    }
+                }
+                print(String(format:"mesh %@: %d triangles, mean edge %.3f m",content.car.name,triangles,edges/Float(max(edgeCount,1))))
+                // With `--livery-dump FILE.png` and `--livery N`: entrant N's picture of the car, as it is made.
+                let file=arguments.firstIndex(of:"--livery-dump").flatMap { $0+1<arguments.count ? arguments[$0+1]:nil }
+                if let file,let made=prepared?.paint(CarLivery.design(entrant:dressed ?? 1)) {
+                    // A texture's rows run bottom to top; a picture's, top to bottom.
+                    let texels=made.rgba8,stride=made.width*4
+                    var rows=[UInt8]();rows.reserveCapacity(texels.count)
+                    for row in (0..<made.height).reversed() { rows.append(contentsOf:texels[row*stride..<(row+1)*stride]) }
+                    try writePNG(Data(rows),width:made.width,height:made.height,output:URL(fileURLWithPath:file))
+                }
                 exit(0)
             }
             let started=ProcessInfo.processInfo.systemUptime
@@ -297,13 +321,14 @@ import TORCSTrackMesh
             exit(0)
         } catch { FileHandle.standardError.write(Data("torcs: \(error)\n".utf8));exit(2) }
     }
-    static func render(_ subject: Subject,track: URL,car: URL,output: URL,width: Int,height: Int) throws {
+    static func render(_ subject: Subject,track: URL,car: URL,output: URL,width: Int,height: Int,livery: CarLivery.Design? = nil) throws {
         let content=try DrivingContent.load(track:track,car:car)
         let renderer=try ForwardRenderer()
         let resources=try SessionRenderResources(
             device:renderer.device,scenes:content.renderScenes,
             road:content.simulation.road.geometry,pits:content.simulation.road.pits,terrain:TerrainParameters(),
-            materials:ModernDrivingRenderer.materialsDirectory(beside:track))
+            materials:ModernDrivingRenderer.materialsDirectory(beside:track),
+            liveries:livery.map { [SessionRenderResources.Livery(body:SessionRenderResources.bodyResource,design:$0)] } ?? [])
         let lighting=ModernDrivingRenderer.lighting(from:content.graphics)
         let pose=try VehiclePresentation(content.simulation.visualSnapshot)
         let body=pose.body
@@ -319,7 +344,9 @@ import TORCSTrackMesh
             camera=RenderCamera(eye:centre+forward*(length*1.05)+right*(length*0.82)+SIMD3(0,0,1.15),
                                 target:centre+SIMD3(0,0,0.42),
                                 verticalFieldOfView:30 * .pi/180,near:0.2,far:4000)
-            instances += ModernDrivingRenderer.vehicleInstances(pose,drawsDriver:true,drawsCar:true,castsShadow:true)
+            var parts=ModernDrivingRenderer.vehicleInstances(pose,drawsDriver:true,drawsCar:true,castsShadow:true)
+            if let body=resources.liveryResources.first,!parts.isEmpty { parts[0].resource=body }
+            instances += parts
         case .track:
             // From the back of the grid, a little above a driver's eye,
             // looking down the start straight.

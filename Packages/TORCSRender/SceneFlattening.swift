@@ -140,7 +140,11 @@ public struct RenderScene: Sendable {
     /// - Parameter subdivisionLevels: Loop-subdivide every mesh this many
     ///   times (see `MeshSubdivision`), for a car whose silhouette is a
     ///   handful of facets. Zero leaves the geometry as authored.
-    public init(_ scene: ACScene, car: Bool = false, subdivisionLevels: Int = 0) throws {
+    /// - Parameter sparesCoarse: a mesh too coarse to subdivide without
+    ///   harm is shaded smooth and left as it is (`MeshSubdivision.refine`).
+    ///   For a car's body, whose size is a car's; a wheel is modelled a unit
+    ///   across and its edges say nothing.
+    public init(_ scene: ACScene, car: Bool = false, subdivisionLevels: Int = 0, sparesCoarse: Bool = false) throws {
         try scene.validate()
 
         var children = Array(repeating: [Int](), count: scene.nodes.count)
@@ -259,7 +263,8 @@ public struct RenderScene: Sendable {
                 }
                 return MeshSubdivision.Mesh(positions: world, normals: normals, uv0: g.uv0, uv1: g.uv1, indices: indices)
             }
-            let smooth = MeshSubdivision.loop(group: inputs, levels: subdivisionLevels)
+            let smooth = sparesCoarse ? MeshSubdivision.refine(group: inputs, levels: subdivisionLevels)
+                : MeshSubdivision.loop(group: inputs, levels: subdivisionLevels)
             for (i, mesh) in smooth.enumerated() {
                 pending[i].geometry.positions = mesh.positions
                 pending[i].geometry.normals = mesh.normals

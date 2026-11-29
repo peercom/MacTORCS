@@ -129,6 +129,8 @@ private actor DrivingWorker {
     private(set) var gpuMilliseconds=0.0
     /// How many of the field's cars are drawn in a livery of their own.
     var liveries=0
+    /// The livery the player chose, or nil for their car as it was painted.
+    var playerLivery: CarLivery.Design?
     private(set) var renderScale: Float = 1
     @ObservationIgnored private var meterStart=0.0
     @ObservationIgnored private var meterFrames=0
@@ -661,9 +663,10 @@ struct DrivingMetalView: NSViewRepresentable {
             context.coordinator.world=try CameraWorld(bounds:content.simulation.road.bounds)
             // Every entrant but the player races in their own colours.
             let modern=try ModernDrivingRenderer(content:content,settings:session.renderSettings,materials:ModernDrivingRenderer.materialsDirectory(beside:session.contentDirectory),
-                                                 entrantModels:session.fieldModels.indices.map { session.model(ofEntrant:$0) })
+                                                 entrantModels:session.fieldModels.indices.map { session.model(ofEntrant:$0) },
+                                                 playerLivery:session.playerLivery)
             modern.configure(view)
-            session.liveries=session.fieldModels.indices.filter { modern.body(ofEntrant:$0) != nil }.count
+            session.liveries=(0..<max(session.fieldModels.count,1)).filter { modern.body(ofEntrant:$0) != nil }.count
             if ProcessInfo.processInfo.environment["TORCS_PASS_LOG"] != nil { modern.renderer.passTimer=try PassTimer(device:modern.renderer.device) }
             context.coordinator.modern=modern
             view.delegate=context.coordinator

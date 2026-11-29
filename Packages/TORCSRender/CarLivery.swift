@@ -15,7 +15,7 @@ import TORCSAssets
 /// vents, lamps, lettering — is left as it was drawn.
 public enum CarLivery {
     /// Changes whenever a livery's picture would: the pictures are kept.
-    public static let version = 2
+    public static let version = 3
 
     public enum Pattern: UInt8, CaseIterable, Sendable {
         /// Two stripes over the car from nose to tail.
@@ -71,18 +71,53 @@ public enum CarLivery {
         (SIMD3(0.83, 0.11, 0.40), SIMD3(0.93, 0.93, 0.91), SIMD3(0.05, 0.05, 0.05)),
     ]
 
+    /// What the sets of colours are called, for a menu.
+    public static let colourNames = [
+        "Red & white", "Navy & yellow", "White & blue", "Green & gold", "Orange & black", "Black & red", "Yellow & black",
+        "Silver & red", "Sky & white", "Purple & white", "Teal & white", "Maroon & cream", "Lime & black", "Pink & white",
+    ]
+
+    /// The colours of one set, for showing it: body and second colour.
+    public static func colours(_ set: Int) -> (base: SIMD3<Float>, accent: SIMD3<Float>)? {
+        palette.indices.contains(set) ? (palette[set].base, palette[set].accent) : nil
+    }
+
+    /// The colours no driver has, for the driver whose own the player took.
+    static let reserve: (base: SIMD3<Float>, accent: SIMD3<Float>, trim: SIMD3<Float>) =
+        (SIMD3(0.24, 0.26, 0.29), SIMD3(0.93, 0.41, 0.03), SIMD3(0.93, 0.93, 0.91))
+
     static let numbers = [7, 12, 23, 31, 44, 5, 18, 27, 63, 9, 36, 51, 16, 77, 3, 21, 88, 14, 42, 66, 2, 55, 19, 33]
+
+    /// A design of the player's choosing: one of the sets of colours, a
+    /// pattern and a number. Nil for a set there is not, which is how the
+    /// car "as painted" is said.
+    public static func design(colours set: Int, pattern: Pattern, number: Int) -> Design? {
+        guard palette.indices.contains(set) else { return nil }
+        let colours = palette[set]
+        return Design(base: colours.base, accent: colours.accent, trim: colours.trim,
+                      pattern: pattern, number: min(max(number, 1), 99))
+    }
 
     /// The design an entrant races in, whatever the car: the same driver is
     /// the same colours and the same number in every race. Entrant 0 is the
-    /// player, who keeps the car as it was painted.
-    public static func design(entrant: Int) -> Design {
+    /// player, whose design is their own (`design(colours:pattern:number:)`)
+    /// or none, the car as it was painted.
+    ///
+    /// - Parameter player: the player's design, if they chose one. The
+    ///   driver whose colours those are races in the reserve colours, and
+    ///   one whose number it is in 99, so the player is not taken for
+    ///   anybody and nobody else's car changes.
+    public static func design(entrant: Int, beside player: Design? = nil) -> Design {
         let k = max(entrant - 1, 0)
-        let colours = palette[k % palette.count]
+        var colours = palette[k % palette.count]
         // A second time round the colours, the pattern is another.
         let pattern = Pattern.allCases[(k * 5 + k / palette.count) % Pattern.allCases.count]
-        return Design(base: colours.base, accent: colours.accent, trim: colours.trim,
-                      pattern: pattern, number: numbers[k % numbers.count])
+        var number = numbers[k % numbers.count]
+        if let player {
+            if player.base == colours.base, player.accent == colours.accent { colours = reserve }
+            if player.number == number { number = player.number == 99 ? 98 : 99 }
+        }
+        return Design(base: colours.base, accent: colours.accent, trim: colours.trim, pattern: pattern, number: number)
     }
 
     // MARK: - Where each texel is on the car
@@ -281,7 +316,9 @@ public enum CarLivery {
         let s = simd_dot(c, p) / max(simd_dot(p, p), 1e-3)
         let off = simd_length(c - p * s)
         if saturation(p) > 0.22, p.max() > 0.15 {
-            guard s > 0.12, s < 1.7, off < 0.06 + 0.09 * simd_length(c) else { return nil }
+            // Not in deep shade: what is that dark is a window's seal or a
+            // grille as often as paint, and is as dark whatever its colour.
+            guard s > 0.3, s < 1.7, off < 0.06 + 0.09 * simd_length(c) else { return nil }
         } else {
             guard s > 0.62, s < 1.45, off < 0.06 else { return nil }
         }
@@ -338,7 +375,9 @@ public enum CarLivery {
             // A second colour of paint is a colour or a white; a dark grey
             // that covers that much of the car is its vents and its shadows.
             guard Float(covered) >= patch * Float(black ? total : lit) else { break }
-            if saturation(paint) > 0.25 || luminance(paint) > 0.6 { found.append(paint) }
+            // Nor is a grey: the 406's windows are painted on its picture
+            // in grey, a twentieth of it, and were repainted with its doors.
+            if saturation(paint) > 0.25 || luminance(paint) > 0.85 { found.append(paint) }
         }
         return found
     }
@@ -346,22 +385,35 @@ public enum CarLivery {
     /// What a texel is that is not paint: 1 dark, 2 grey, 3 white or coloured.
     static func kind(_ c: SIMD3<Float>) -> UInt8 {
         let light = luminance(c)
-        return light < 0.22 ? 1 : (saturation(c) < 0.15 && light < 0.8 ? 2 : 3)
+        return light < 0.22 ? 1 : (!coloured(c) && light < 0.8 ? 2 : 3)
     }
+
+    /// Whether a colour is a colour and not a grey. A dark grey with a
+    /// little blue in it is a grey: the texels between a black line and a
+    /// pale blue door are that, and one of them, taken for a blue sticker,
+    /// took the line off round it.
+    static func coloured(_ c: SIMD3<Float>) -> Bool { saturation(c) >= 0.15 && c.max() - c.min() > 0.12 }
 
     /// Finds what was stuck on the old paint: lettering, numbers, badges
     /// and patterns, which become paint, to be painted over. A thing is a
-    /// sticker if it is white or coloured and is not paint; and what is
+    /// sticker if it is coloured, or white, and is not paint; and what is
     /// dark and inside one, a black figure on a white disc or the line
     /// round a white one, goes with it. Grey things and dark ones are the
     /// car's own, its grilles and vents and the lines between its panels,
     /// and so is anything on its nose or its tail, where lamps are painted.
     static func stickers(shade: [Float], source: [UInt8], canvas: Canvas) -> [Bool] {
         let width = canvas.width, height = canvas.height
+        // 1 dark, 2 white or grey, 3 coloured. White and grey are gathered
+        // together: a window painted on the picture runs from grey to
+        // nearly white across its width, and its light edge, taken alone,
+        // was a white sticker and was painted over with the line round it.
         var kinds = [UInt8](repeating: 0, count: width * height)
+        var lights = [Float](repeating: 0, count: width * height)
         for index in kinds.indices where canvas.paintable(index) && shade[index] < 0 {
             let r = Float(source[index * 4]), g = Float(source[index * 4 + 1]), b = Float(source[index * 4 + 2])
-            kinds[index] = kind(SIMD3<Float>(r, g, b) / 255)
+            let c = SIMD3<Float>(r, g, b) / 255
+            lights[index] = luminance(c)
+            kinds[index] = lights[index] < 0.22 ? 1 : (coloured(c) ? 3 : 2)
         }
         var label = [Int32](repeating: 0, count: width * height)
         var stack: [Int] = []
@@ -388,11 +440,15 @@ public enum CarLivery {
         }
         var sticker = [Bool](repeating: false, count: width * height)
         var mark: Int32 = 0
-        for start in kinds.indices where kinds[start] == 3 && label[start] == 0 {
+        for start in kinds.indices where kinds[start] >= 2 && label[start] == 0 {
             mark += 1
-            let members = gather(from: start, of: 3, mark: mark)
+            let members = gather(from: start, of: kinds[start], mark: mark)
+            // A texel or two is the picture's grain, not a thing stuck on it.
+            guard members.count >= 4 else { continue }
             let ends = members.reduce(Float(0)) { $0 + abs(Float(canvas.nx[$1])) } / Float(members.count) / 127
             guard ends < 0.6 else { continue }
+            // Of white and grey, only what is white is a sticker.
+            if kinds[start] == 2, members.reduce(Float(0), { $0 + lights[$1] }) / Float(members.count) < 0.8 { continue }
             for index in members { sticker[index] = true }
         }
         // What is dark, small, and inside a sticker or round one.
@@ -504,9 +560,14 @@ public enum CarLivery {
         let clutter = Float(bright) / Float(painted)
         let busy = clutter > CarLivery.busyClutter && width <= 256
         if busy {
-            // Only its commonest paint is changed: the rest is its design.
+            // Only one paint is changed, and the rest is its design: its
+            // commonest colour, if it has one, before its white. A white
+            // car with red chevrons in another driver's colours is that
+            // car with other chevrons; with its white painted black it was
+            // patches of black.
+            let one = colours.first { saturation($0) > 0.25 } ?? colours[0]
             for index in shade.indices where shade[index] >= 0 {
-                shade[index] = CarLivery.shade(of: original(index), paint: colours[0]) ?? -1
+                shade[index] = CarLivery.shade(of: original(index), paint: one) ?? -1
             }
         }
         // Where two colours of paint meet, the texels between are neither:
@@ -632,12 +693,15 @@ public enum CarLivery {
                 other[index * 4] = UInt8(sum.x.rounded()); other[index * 4 + 1] = UInt8(sum.y.rounded()); other[index * 4 + 2] = UInt8(sum.z.rounded())
             }
         }
-        // And past an island's edge, what is at the edge.
-        let from = nearest(canvas)
-        for index in from.indices where from[index] >= 0 {
-            let near = Int(from[index])
-            cover[index] = cover[near]; light[index] = light[near]
-            other[index * 4] = other[near * 4]; other[index * 4 + 1] = other[near * 4 + 1]; other[index * 4 + 2] = other[near * 4 + 2]
+        // Past an island's edge the picture is read as well, between its
+        // texels and in its smaller copies. What is paint there is paint,
+        // and will take the edge's new colour; what is not, a black line
+        // drawn round a window just outside the island that shows it, stays.
+        for index in cover.indices where canvas.flags[index] == 0 {
+            let c = original(index)
+            guard let s = colours.lazy.compactMap({ CarLivery.shade(of: c, paint: $0) }).first else { continue }
+            cover[index] = 1
+            light[index] = s
         }
         return Reading(width: width, height: height, cover: cover, shade: light, other: other, paints: colours,
                        busy: busy, share: Float(painted) / Float(max(canvas.painted, 1)), clutter: clutter)
@@ -804,6 +868,9 @@ public enum CarLivery {
         let source = image.rgba8
         let small = reading.width, low = reading.height
         var result = [UInt8](repeating: 255, count: width * height * 4)
+        var old = [Bool](repeating: false, count: width * height)
+        old.withUnsafeMutableBufferPointer { spare in
+        let spare = UncheckedBuffer(spare)
         result.withUnsafeMutableBufferPointer { out in
             let out = UncheckedBuffer(out)
             DispatchQueue.concurrentPerform(iterations: height) { j in
@@ -827,6 +894,8 @@ public enum CarLivery {
                     out.base[index * 4 + 3] = UInt8(min(max(between(source, 3), 0), 255).rounded())
                     guard canvas.paintable(index) else {
                         for channel in 0 ..< 3 { out.base[index * 4 + channel] = UInt8(min(max(between(source, channel), 0), 255).rounded()) }
+                        // Old paint that nothing is drawn with: see below.
+                        if canvas.flags[index] == 0, between(reading.cover) > 0.5 { spare.base[index] = true }
                         continue
                     }
                     let cover = between(reading.cover)
@@ -844,11 +913,12 @@ public enum CarLivery {
                 }
             }
         }
+        }
         // The smaller copies of the picture a car is drawn with from a
-        // distance mix in whatever lies past each island's edge: that was
-        // the old paint's colour, and is now the edge's own.
+        // distance mix in whatever lies past each island's edge: where that
+        // was the old paint, it is now the edge's own colour.
         let from = nearest(canvas)
-        for index in from.indices where from[index] >= 0 {
+        for index in from.indices where from[index] >= 0 && old[index] {
             let near = Int(from[index])
             result[index * 4] = result[near * 4]; result[index * 4 + 1] = result[near * 4 + 1]; result[index * 4 + 2] = result[near * 4 + 2]
         }

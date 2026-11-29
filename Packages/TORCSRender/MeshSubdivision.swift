@@ -49,14 +49,52 @@ public enum MeshSubdivision {
         loop(group: [mesh], levels: levels, creaseAngle: creaseAngle)[0]
     }
 
-    /// Subdivides several meshes as one surface, welded across them, and
-    /// returns them separately. A car's panels are separate nodes that share
-    /// their outlines; subdivided apart, each outline rounds by its own
-    /// rule and the panels drift into gaps. Welded together, the join
-    /// between two panels is an ordinary edge — a crease if they meet at an
-    /// angle, smooth if they are one surface — and stays closed.
-    public static func loop(group meshes: [Mesh], levels: Int, creaseAngle: Float = 35 * .pi / 180) -> [Mesh] {
-        guard levels > 0, meshes.contains(where: { $0.indices.count >= 3 }) else { return meshes }
+    /// The mean length of a group's edges, in its own units: how coarse it
+    /// is. A touring car of five thousand triangles is 0.16 m; a rally car
+    /// of fifteen hundred, 0.28.
+    public static func meanEdge(group meshes: [Mesh]) -> Float {
+        var sum: Float = 0, count = 0
+        for mesh in meshes {
+            for f in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+                for k in 0 ..< 3 {
+                    sum += simd_distance(mesh.positions[Int(mesh.indices[f + k])], mesh.positions[Int(mesh.indices[f + (k + 1) % 3])])
+                    count += 1
+                }
+            }
+        }
+        return count > 0 ? sum / Float(count) : 0
+    }
+
+    /// Edges longer than this, on average, and a car is too coarse for
+    /// `loop`: see `refine`.
+    public static let coarseEdge: Float = 0.2
+    /// Across what angle a coarse car's faces are shaded as one surface.
+    /// Wider than a fine car's crease: its roof is five faces, not fifty.
+    public static let coarseCrease: Float = 50 * .pi / 180
+
+    /// Rounds a car as far as it can be rounded without harm. Loop
+    /// subdivision draws every vertex toward its neighbours, which on a
+    /// fine mesh is a millimetre and on a coarse one is the car: the
+    /// Daytona's roof sank until its cabin's lining stood through its
+    /// windows, its bumpers melted, and the rally cars' doors dented where
+    /// creased edges and smooth ones met. A coarse car keeps its shape and
+    /// is only shaded smooth, as its artist drew it to be.
+    public static func refine(group meshes: [Mesh], levels: Int, creaseAngle: Float = 35 * .pi / 180) -> [Mesh] {
+        meanEdge(group: meshes) > coarseEdge ? smooth(group: meshes) : loop(group: meshes, levels: levels, creaseAngle: creaseAngle)
+    }
+
+    /// The meshes as they are, welded across them and shaded smooth: every
+    /// normal the average of the faces about its vertex that are within
+    /// `creaseAngle` of its own.
+    public static func smooth(group meshes: [Mesh], creaseAngle: Float = coarseCrease) -> [Mesh] {
+        guard meshes.contains(where: { $0.indices.count >= 3 }) else { return meshes }
+        let (vertices, faces) = weld(meshes)
+        guard !faces.isEmpty else { return meshes }
+        return assemble(vertices, faces, groups: meshes.count, creaseAngle: creaseAngle)
+    }
+
+    /// Several meshes as one surface: vertices at one place are one vertex.
+    static func weld(_ meshes: [Mesh]) -> (vertices: [SIMD3<Float>], faces: [[Corner]]) {
         var welded: [SIMD3<Int32>: Int] = [:]
         var vertices: [SIMD3<Float>] = []
         var faces: [[Corner]] = []
@@ -78,6 +116,18 @@ public enum MeshSubdivision {
                 if c[0].vertex != c[1].vertex, c[1].vertex != c[2].vertex, c[0].vertex != c[2].vertex { faces.append(c) }
             }
         }
+        return (vertices, faces)
+    }
+
+    /// Subdivides several meshes as one surface, welded across them, and
+    /// returns them separately. A car's panels are separate nodes that share
+    /// their outlines; subdivided apart, each outline rounds by its own
+    /// rule and the panels drift into gaps. Welded together, the join
+    /// between two panels is an ordinary edge — a crease if they meet at an
+    /// angle, smooth if they are one surface — and stays closed.
+    public static func loop(group meshes: [Mesh], levels: Int, creaseAngle: Float = 35 * .pi / 180) -> [Mesh] {
+        guard levels > 0, meshes.contains(where: { $0.indices.count >= 3 }) else { return meshes }
+        var (vertices, faces) = weld(meshes)
         guard !faces.isEmpty else { return meshes }
 
         // Creases from the original dihedral angles; they persist through

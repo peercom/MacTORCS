@@ -5,6 +5,7 @@ import Metal
 import simd
 import TORCSAssets
 import TORCSMaterials
+import TORCSRaceEngine
 import TORCSTrack
 import TORCSTrackMesh
 
@@ -73,8 +74,12 @@ public final class SessionRenderResources {
             // The car and its wheels are subdivided twice: a 4,000-vertex
             // body becomes a smooth one, the scenery stays as generated.
             let isCar = index != Self.sceneryResource
+            // A body is at 0 and at the head of each further model's seventeen.
+            let isBody = index == Self.bodyResource
+                || (index >= 18 && (index - 18) % DrivingContent.scenesPerCarModel == 0)
             var flattened = try RenderScene(loaded.asset.scene, car: isCar,
-                                            subdivisionLevels: isCar ? Self.carSubdivisionLevels : 0)
+                                            subdivisionLevels: isCar ? Self.carSubdivisionLevels : 0,
+                                            sparesCoarse: isBody)
             // The scenery package is first; only it carries trackgen output.
             if index == Self.sceneryResource {
                 // Solid trees first, while the card faces' batch indices are

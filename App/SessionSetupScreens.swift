@@ -73,6 +73,10 @@ struct CarSelectScreen: View {
     @State private var selection: String?
     private var cars: [CarDescriptor] { flow.library.cars }
     private var selected: CarDescriptor? { flow.library.car(selection) }
+    private let livery=PlayerLivery.shared
+    /// The circuit the car's picture in a livery is taken on: where the
+    /// library's own pictures are, so only the paint changes.
+    private var stage: URL? { (flow.library.track("aalborg") ?? flow.plan.track ?? flow.library.tracks.first)?.directory }
     private func glyph(_ size: CGFloat) -> some View {
         ZStack { Color.black.opacity(0.25);Image(systemName:"car.side.fill").font(.system(size:size,weight:.ultraLight)).foregroundStyle(GameTheme.text.opacity(0.6)) }
     }
@@ -95,9 +99,14 @@ struct CarSelectScreen: View {
                     let best=cars.map(\.power).max() ?? 1,heaviest=cars.map(\.mass).max() ?? 1
                     let ratio=cars.map(\.powerToWeight).max() ?? 1,revs=cars.map(\.revsLimiter).max() ?? 1
                     VStack(alignment:.leading,spacing:14) {
-                        PreviewImage(url:car.preview) { glyph(130) }
-                            .frame(maxWidth:.infinity).frame(height:330).clipped()
+                        PreviewImage(url:LiveryPreview.shared.picture(of:car,in:livery.design) ?? car.preview) { glyph(130) }
+                            .frame(maxWidth:.infinity).frame(height:262).clipped()
+                            .overlay(alignment:.topTrailing) {
+                                // The picture in the livery is on its way.
+                                if LiveryPreview.shared.busy { ProgressView().controlSize(.small).padding(10).background(Circle().fill(.black.opacity(0.45))).padding(10) }
+                            }
                             .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+                            .task(id:"\(car.id) \(livery.summary)") { LiveryPreview.shared.request(car,on:stage,livery:livery) }
                         HStack(alignment:.firstTextBaseline) {
                             Text(car.name).font(GameTheme.display(32)).foregroundStyle(GameTheme.text).lineLimit(1).minimumScaleFactor(0.6)
                             Spacer()
@@ -121,6 +130,7 @@ struct CarSelectScreen: View {
                                 StatChip(label:"Your best here",value:RaceFormat.lap(record.time))
                             }
                         }
+                        LiveryPicker(livery:livery)
                         Spacer(minLength:0)
                         HStack { Spacer();Button(flow.choosingSeasonCar ? "Season Options  ›":"Session Options  ›") { flow.selectCar(car) }.buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction) }
                     }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).gamePanel(strong:true)
@@ -130,6 +140,9 @@ struct CarSelectScreen: View {
             }
         }.padding(48)
         .onAppear { selection=flow.plan.car?.id ?? cars.first?.id }
+        // Reached before the library is read, the screen had nothing to
+        // select and said there were no cars.
+        .onChange(of:cars.count) { if selected==nil { selection=flow.plan.car?.id ?? cars.first?.id } }
     }
 }
 
@@ -200,7 +213,7 @@ struct SessionOptionsScreen: View {
                 }.padding(28).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).gamePanel()
                 VStack(alignment:.leading,spacing:12) {
                     ZStack {
-                        PreviewImage(url:flow.plan.car?.preview) { Color.black.opacity(0.25) }.frame(maxWidth:.infinity).frame(height:170).clipped()
+                        PreviewImage(url:flow.plan.car.flatMap { LiveryPreview.shared.picture(of:$0,in:PlayerLivery.shared.design) } ?? flow.plan.car?.preview) { Color.black.opacity(0.25) }.frame(maxWidth:.infinity).frame(height:170).clipped()
                     }.clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
                     HStack(spacing:12) {
                         if let track=flow.plan.track { TrackMapView(map:track.map,lineWidth:3).frame(width:86,height:70) }

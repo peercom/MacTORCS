@@ -87,6 +87,24 @@ final class CarLiveryTests: XCTestCase {
         XCTAssertTrue((1 ... 80).allSatisfy { (1 ... 99).contains(CarLivery.design(entrant: $0).number) })
     }
 
+    func testThePlayersChoiceIsTheirsAlone() throws {
+        XCTAssertEqual(CarLivery.colourNames.count, 14)
+        XCTAssertTrue((0 ..< 14).allSatisfy { CarLivery.colours($0) != nil })
+        XCTAssertNil(CarLivery.colours(14))
+        XCTAssertNil(CarLivery.design(colours: -1, pattern: .stripes, number: 1), "as painted")
+        // The player takes the second driver's colours and the first's number.
+        let player = try XCTUnwrap(CarLivery.design(colours: 1, pattern: .hoop, number: 7))
+        XCTAssertEqual(player.base, CarLivery.design(entrant: 2).base)
+        let field = (1 ... 15).map { CarLivery.design(entrant: $0, beside: player) }
+        XCTAssertFalse(field.contains { $0.base == player.base }, "nobody else is in the player's colours")
+        XCTAssertFalse(field.contains { $0.number == player.number }, "or has their number")
+        XCTAssertEqual(field[0].number, 99)
+        // Everybody else is as they were.
+        for entrant in 3 ... 15 { XCTAssertEqual(field[entrant - 1], CarLivery.design(entrant: entrant)) }
+        XCTAssertEqual(field[0].base, CarLivery.design(entrant: 1).base)
+        XCTAssertEqual(try XCTUnwrap(CarLivery.design(colours: 0, pattern: .sill, number: 140)).number, 99)
+    }
+
     func testThePictureIsLaidOutOnTheCar() throws {
         let scene = try car()
         XCTAssertEqual(CarLivery.atlas(of: scene), "box.rgb")
@@ -150,6 +168,42 @@ final class CarLiveryTests: XCTestCase {
         XCTAssertLessThan(simd_distance(colour(painted, 0.8, 0.47), Self.red), 0.02)
     }
 
+    func testAWindowPaintedOnThePictureStaysAWindow() throws {
+        // A window on the left side, grey running to nearly white across
+        // it, a black line round it: a twentieth of the car and more.
+        let image = try picture { u, v in
+            guard (0.25 ... 0.75).contains(u), (0.12 ... 0.26).contains(v) else { return nil }
+            if u < 0.26 || u > 0.74 || v < 0.13 || v > 0.25 { return SIMD3(0.03, 0.03, 0.04) }
+            let grey = 0.70 + 0.16 * (u - 0.26) / 0.48
+            return SIMD3(repeating: grey)
+        }
+        let prepared = try XCTUnwrap(CarLivery.Prepared(scene: try car(), atlas: "box.rgb", image: image))
+        XCTAssertEqual(prepared.reading.paints.count, 1, "grey is not a second paint")
+        let painted = try XCTUnwrap(prepared.paint(plain))
+        XCTAssertLessThan(simd_distance(colour(painted, 0.30, 0.19), SIMD3(repeating: 0.713)), 0.03, "its dark end is as it was")
+        XCTAssertLessThan(simd_distance(colour(painted, 0.72, 0.19), SIMD3(repeating: 0.853)), 0.03, "and its light end")
+        XCTAssertLessThan(colour(painted, 0.254, 0.19).max(), 0.2, "and the line round it")
+        XCTAssertLessThan(simd_distance(colour(painted, 0.15, 0.19), Self.red), 0.02, "the door beside it is repainted")
+    }
+
+    func testALineDrawnJustOutsideAnIslandStays() throws {
+        // Between the strips nothing is drawn with the picture, but it is
+        // read there between texels: a black line stays, old paint goes.
+        let image = try picture { _, v in (0.305 ... 0.315).contains(v) ? SIMD3(0.02, 0.02, 0.02) : nil }
+        let prepared = try XCTUnwrap(CarLivery.Prepared(scene: try car(), atlas: "box.rgb", image: image))
+        let painted = try XCTUnwrap(prepared.paint(plain))
+        XCTAssertLessThan(colour(painted, 0.5, 0.311).max(), 0.1)
+        XCTAssertLessThan(simd_distance(colour(painted, 0.5, 0.33), Self.red), 0.02)
+    }
+
+    func testAGreyWithALittleBlueInItIsAGrey() {
+        XCTAssertFalse(CarLivery.coloured(SIMD3(55, 63, 67) / 255))
+        XCTAssertTrue(CarLivery.coloured(SIMD3(0.9, 0.2, 0.1)))
+        XCTAssertEqual(CarLivery.kind(SIMD3(55, 63, 67) / 255), 2)
+        XCTAssertEqual(CarLivery.kind(SIMD3(0.03, 0.03, 0.04)), 1)
+        XCTAssertEqual(CarLivery.kind(SIMD3(0.95, 0.95, 0.95)), 3)
+    }
+
     func testAPicturesBlackIsNotTheCarsPaint() throws {
         // The floor is drawn with a black strip that is stretched over it.
         let image = try picture { u, _ in u < 0.045 ? SIMD3(0, 0, 0) : nil }
@@ -206,6 +260,7 @@ final class CarLiveryTests: XCTestCase {
 
     func testAColouredPaintIsKnownInShadeAndAGreyOneOnlyNearItsTone() {
         XCTAssertEqual(try XCTUnwrap(CarLivery.shade(of: Self.blue * 0.5, paint: Self.blue)), 0.5, accuracy: 0.01)
+        XCTAssertNil(CarLivery.shade(of: Self.blue * 0.2, paint: Self.blue), "deep shade is as dark whatever the paint")
         XCTAssertNil(CarLivery.shade(of: SIMD3(0.95, 0.95, 0.95), paint: Self.blue))
         let white = SIMD3<Float>(0.93, 0.93, 0.93)
         XCTAssertNotNil(CarLivery.shade(of: white * 0.9, paint: white))

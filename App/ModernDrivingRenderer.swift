@@ -102,10 +102,21 @@ final class ModernDrivingRenderer {
     private(set) var entrantBodies: [Int: Int] = [:]
     func body(ofEntrant entrant: Int) -> Int? { entrantBodies[entrant] }
 
-    /// - Parameter entrantModels: the model each entrant drives; every
-    ///   entrant but the first, the player, is given a livery of their own.
+    /// - Parameters:
+    ///   - entrantModels: the model each entrant drives; every entrant but
+    ///     the first, the player, is given a livery of their own.
+    ///   - playerLivery: the player's own, if they chose one; without it
+    ///     their car is as its model was painted.
     init(content: DrivingContent, settings: RenderSettings = .init(), materials: URL? = nil,
-         entrantModels: [Int] = []) throws {
+         entrantModels: [Int] = [], playerLivery: CarLivery.Design? = nil) throws {
+        // A session of one car is the player's alone.
+        let models = entrantModels.isEmpty ? [0] : entrantModels
+        var wanted: [(entrant: Int, livery: SessionRenderResources.Livery)] = []
+        for entrant in models.indices {
+            guard let design = entrant == 0 ? playerLivery : CarLivery.design(entrant: entrant, beside: playerLivery) else { continue }
+            wanted.append((entrant, SessionRenderResources.Livery(body: DrivingContent.firstResource(model: models[entrant]),
+                                                                   design: design)))
+        }
         // Compiled pipelines kept in Application Support between launches,
         // so the first frame after installation compiles nothing at the
         // start of a race. Without the directory the renderer compiles as
@@ -122,12 +133,9 @@ final class ModernDrivingRenderer {
             road: content.simulation.road.geometry, pits: content.simulation.road.pits,
             terrain: TerrainParameters(),
             materials: materials,
-            liveries: entrantModels.indices.dropFirst().map { entrant in
-                SessionRenderResources.Livery(body: DrivingContent.firstResource(model: entrantModels[entrant]),
-                                              design: CarLivery.design(entrant: entrant))
-            })
-        for (index, entrant) in entrantModels.indices.dropFirst().enumerated() where resources.liveryResources.indices.contains(index) {
-            entrantBodies[entrant] = resources.liveryResources[index]
+            liveries: wanted.map(\.livery))
+        for (index, item) in wanted.enumerated() where resources.liveryResources.indices.contains(index) {
+            entrantBodies[item.entrant] = resources.liveryResources[index]
         }
         staticInstances = resources.staticInstances()
         renderer.dressSky(from: resources.materials, directory: materials, track: content.track.name)
