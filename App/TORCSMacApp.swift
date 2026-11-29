@@ -236,7 +236,7 @@ struct GameShell: View {
             if let frame=flow.session.frame,frame.time>2+measure,!flow.session.paused {
                 if FrameLog.enabled { print(FrameLog.report()) }
                 if ProcessInfo.processInfo.environment["TORCS_PASS_LOG"] != nil { print(FrameLog.passReport()) }
-                if measure>0 { print("autoplay: frameRate=\(flow.session.frameRate) drawMilliseconds=\(String(format:"%.2f",flow.session.drawMilliseconds)) gpuMilliseconds=\(String(format:"%.2f",flow.session.gpuMilliseconds)) scale=\(flow.session.renderScale) quality=\(flow.session.qualityMode)/\(flow.session.renderPreset.rawValue)@\(flow.session.qualityLevel.renderScale) cars=\(frame.field.count) models=\(flow.session.content?.models.count ?? 0)") }
+                if measure>0 { print("autoplay: frameRate=\(flow.session.frameRate) drawMilliseconds=\(String(format:"%.2f",flow.session.drawMilliseconds)) gpuMilliseconds=\(String(format:"%.2f",flow.session.gpuMilliseconds)) scale=\(flow.session.renderScale) quality=\(flow.session.qualityMode)/\(flow.session.renderPreset.rawValue)@\(flow.session.qualityLevel.renderScale) cars=\(frame.field.count) models=\(flow.session.content?.models.count ?? 0) liveries=\(flow.session.liveries)") }
                 print("autoplay: ok screen=\(flow.screen) time=\(String(format:"%.2f",frame.time)) raceTime=\(String(format:"%.2f",frame.raceTime)) phase=\(frame.phase) field=\(frame.field.count) standings=\(frame.standings.count) firstFrame=\(flow.session.firstFrameDrawn)")
                 print("autoplay: \(GameAudio.shared.status)")
                 flow.session.togglePause()

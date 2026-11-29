@@ -65,8 +65,8 @@ final class ModernDrivingRenderer {
                                    viewerLightState: SIMD4<Float> = .zero) -> [RenderInstance] {
         var instances: [RenderInstance] = []
         if !viewerDrawsCar, field.indices.contains(viewer) {
-            var body = vehicleInstances(field: [field[viewer]])
-                .filter { isBody($0.resource) }
+            // A car's body is the first of its instances, whatever its livery.
+            var body = Array(vehicleInstances(field: [field[viewer]]).prefix(1))
             if !body.isEmpty { body[0].lightState = viewerLightState;body[0].drawsDriver = false }
             instances += body
         }
@@ -97,7 +97,15 @@ final class ModernDrivingRenderer {
     private(set) var lastTriangleCount = 0
     var lastError: String?
 
-    init(content: DrivingContent, settings: RenderSettings = .init(), materials: URL? = nil) throws {
+    /// The body each entrant's car is drawn with, where that is not its
+    /// model's own: a livery (`CarLivery`).
+    private(set) var entrantBodies: [Int: Int] = [:]
+    func body(ofEntrant entrant: Int) -> Int? { entrantBodies[entrant] }
+
+    /// - Parameter entrantModels: the model each entrant drives; every
+    ///   entrant but the first, the player, is given a livery of their own.
+    init(content: DrivingContent, settings: RenderSettings = .init(), materials: URL? = nil,
+         entrantModels: [Int] = []) throws {
         // Compiled pipelines kept in Application Support between launches,
         // so the first frame after installation compiles nothing at the
         // start of a race. Without the directory the renderer compiles as
@@ -113,7 +121,14 @@ final class ModernDrivingRenderer {
             scenes: content.renderScenes,
             road: content.simulation.road.geometry, pits: content.simulation.road.pits,
             terrain: TerrainParameters(),
-            materials: materials)
+            materials: materials,
+            liveries: entrantModels.indices.dropFirst().map { entrant in
+                SessionRenderResources.Livery(body: DrivingContent.firstResource(model: entrantModels[entrant]),
+                                              design: CarLivery.design(entrant: entrant))
+            })
+        for (index, entrant) in entrantModels.indices.dropFirst().enumerated() where resources.liveryResources.indices.contains(index) {
+            entrantBodies[entrant] = resources.liveryResources[index]
+        }
         staticInstances = resources.staticInstances()
         renderer.dressSky(from: resources.materials, directory: materials, track: content.track.name)
         lighting = Self.lighting(from: content.graphics)
@@ -178,15 +193,18 @@ final class ModernDrivingRenderer {
         /// 0 is the player's model; further models follow in the session's
         /// `opponentCars` order.
         var model = 0
+        /// The body it is drawn with, if not its model's own: its livery.
+        var body: Int?
         var pose: VehiclePresentation
         var brakeCommand: Float
         var lightCommand: UInt32
         var drawsCar: Bool
         var drawsDriver: Bool
         var castsShadow: Bool
-        init(model: Int = 0, pose: VehiclePresentation, brakeCommand: Float = 0, lightCommand: UInt32 = 0,
+        init(model: Int = 0, body: Int? = nil, pose: VehiclePresentation, brakeCommand: Float = 0, lightCommand: UInt32 = 0,
              drawsCar: Bool = true, drawsDriver: Bool = true, castsShadow: Bool = true) {
             self.model = model
+            self.body = body
             self.pose = pose
             self.brakeCommand = brakeCommand
             self.lightCommand = lightCommand
@@ -206,7 +224,7 @@ final class ModernDrivingRenderer {
         instances.reserveCapacity(field.count * instancesPerCar)
         for car in field where car.drawsCar {
             let resources = modelResources(car.model)
-            instances.append(RenderInstance(resource: resources.body,
+            instances.append(RenderInstance(resource: car.body ?? resources.body,
                                             transform: car.pose.body, drawsDriver: car.drawsDriver,
                                             castsShadow: car.castsShadow, lightState: car.lightState))
             for index in 0 ..< 4 {

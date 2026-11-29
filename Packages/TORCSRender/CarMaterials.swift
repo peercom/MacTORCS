@@ -26,11 +26,16 @@ public enum CarMaterials {
         // rule for windows below would be glass.
         if tex.contains("wheel3d") { return upper.hasPrefix("TIRE") || upper.hasPrefix("TYRE") ? .tyre : .rim }
         if tex.contains("tex-wheel") || upper.hasPrefix("WHEEL") && !upper.contains("COVER") { return .wheel }
+        // A wiper is not a window, for all it begins as one.
+        if upper.hasPrefix("WIPER") { return .paint }
         if upper.hasPrefix("WI") {
             if upper.contains("LIGHTREAR") { return .brakeLens }
             if upper.contains("FRONTLIGHT") { return .headLens }
             return upper.contains("LIGHT") ? .lens : .glass
         }
+        // The body about the cockpit is body: `BODYCOCKPIT` is a car's
+        // whole middle. `BODYINTERIOR` is the cabin.
+        if upper.hasPrefix("BODY"), !upper.contains("INTERIOR") { return .paint }
         if upper.contains("INTERIOR") || upper.contains("COCKPIT") { return .interior }
         return .paint
     }

@@ -127,6 +127,8 @@ private actor DrivingWorker {
     /// The GPU's time for the last frame in milliseconds and the render
     /// scale dynamic resolution has settled on, as the renderer reports them.
     private(set) var gpuMilliseconds=0.0
+    /// How many of the field's cars are drawn in a livery of their own.
+    var liveries=0
     private(set) var renderScale: Float = 1
     @ObservationIgnored private var meterStart=0.0
     @ObservationIgnored private var meterFrames=0
@@ -636,7 +638,7 @@ struct DrivingMetalView: NSViewRepresentable {
                 let sources=ModernDrivingRenderer.particleSources(pose:pose,snapshot:frame.current,speed:frame.speed,geometry:content.simulation.road.geometry,segment:frame.trackSegment,wetness:modern.wetness)
                 // Only the viewer's car answers to the view's own exclusions.
                 let field=frame.field.indices.map { index in
-                    ModernDrivingRenderer.FieldCar(model:session.model(of:index),pose:poses[index],
+                    ModernDrivingRenderer.FieldCar(model:session.model(of:index),body:modern.body(ofEntrant:session.entrant(index)),pose:poses[index],
                         brakeCommand:frame.field[index].current.brakeCommand,
                         lightCommand:frame.field[index].current.lightCommand,
                         drawsCar:index==viewer ? preset.drawsCar:true,
@@ -657,8 +659,11 @@ struct DrivingMetalView: NSViewRepresentable {
         view.setAccessibilityHelp("Use configured keyboard or controller bindings to drive. Open Controls to change bindings. Driving pauses when the window loses focus.")
         do {
             context.coordinator.world=try CameraWorld(bounds:content.simulation.road.bounds)
-            let modern=try ModernDrivingRenderer(content:content,settings:session.renderSettings,materials:ModernDrivingRenderer.materialsDirectory(beside:session.contentDirectory))
+            // Every entrant but the player races in their own colours.
+            let modern=try ModernDrivingRenderer(content:content,settings:session.renderSettings,materials:ModernDrivingRenderer.materialsDirectory(beside:session.contentDirectory),
+                                                 entrantModels:session.fieldModels.indices.map { session.model(ofEntrant:$0) })
             modern.configure(view)
+            session.liveries=session.fieldModels.indices.filter { modern.body(ofEntrant:$0) != nil }.count
             if ProcessInfo.processInfo.environment["TORCS_PASS_LOG"] != nil { modern.renderer.passTimer=try PassTimer(device:modern.renderer.device) }
             context.coordinator.modern=modern
             view.delegate=context.coordinator

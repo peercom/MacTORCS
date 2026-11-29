@@ -311,6 +311,43 @@ public final class TextureStore {
         return texture
     }
 
+    /// Uploads a picture made here rather than read: a car's livery. It is
+    /// kept in the block cache under `hash`, which must change whenever the
+    /// picture would, and `make` is called only when it is not there.
+    public func albedo(key: String, hash: [UInt8], keeps: Bool = true, make: () -> TextureImage?) -> MTLTexture? {
+        if let cached = cache[key] { return cached }
+        if missing.contains(key) { return nil }
+        // Not kept: made afresh and uploaded as it is, for looking at a
+        // change to how it is made.
+        if !keeps {
+            guard let image = make(),
+                  let levels = try? TextureLoading.linearMipChain(image, preserveCutoutCoverage: false),
+                  let texture = try? TextureLoading.upload(levels, device: device, srgb: true) else { return nil }
+            cache[key] = texture
+            return texture
+        }
+        if Self.compressesUploads, let blockCache {
+            let stem = hash.map { String(format: "%02x", $0) }.joined()
+            for format in [BlockCompression.Format.bc1, .bc3] {
+                let sidecar = blockCache.appendingPathComponent(stem + ".\(format.rawValue).torcsbc")
+                guard let kept = MapSidecar.read(sidecar, sourceHash: hash, format: format),
+                      let texture = try? TextureLoading.upload(kept, device: device, srgb: true) else { continue }
+                uploadedBytes += kept.byteCount
+                sidecarHits += 1
+                cache[key] = texture
+                return texture
+            }
+        }
+        guard let image = make(),
+              let levels = try? TextureLoading.linearMipChain(image, preserveCutoutCoverage: false),
+              let texture = try? uploadChain(levels, sourceHash: hash, isCutout: false) else {
+            missing.insert(key)
+            return nil
+        }
+        cache[key] = texture
+        return texture
+    }
+
     static func bytes(ofHex hex: String) -> [UInt8]? {
         guard hex.count == 64 else { return nil }
         var out: [UInt8] = []

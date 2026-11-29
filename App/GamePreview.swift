@@ -63,10 +63,30 @@ import TORCSTrackMesh
             renderer.passTimer=try PassTimer(device:renderer.device)
             // `--full-blur`: every streak gathered from the scene itself, to compare.
             if arguments.contains("--full-blur") { renderer.motionBlur.usesHalfResolution=false }
+            // With `--field N` there are N cars of the model on the grid,
+            // each after the first in its entrant's livery; with `--livery N`
+            // the one car is in entrant N's.
+            func count(_ flag: String) -> Int? { arguments.firstIndex(of:flag).flatMap { $0+1<arguments.count ? Int(arguments[$0+1]):nil } }
+            let fieldSize=min(max(count("--field") ?? 1,1),content.gridSlots.count)
+            let dressed=count("--livery")
+            // With `--plain` the field is all in the model's own paint, as it was before liveries.
+            let designs=arguments.contains("--plain") ? []:dressed.map { [CarLivery.design(entrant:$0)] } ?? (1..<fieldSize).map { CarLivery.design(entrant:$0) }
+            // With `--livery-report`: what the livery baker makes of the car.
+            if arguments.contains("--livery-report") {
+                let loaded=content.car.scenes[0]
+                let scene=try RenderScene(loaded.asset.scene,car:true,subdivisionLevels:0)
+                let atlas=CarLivery.atlas(of:scene) ?? ""
+                let prepared=loaded.textures[atlas]?.pyramid.levels.first.flatMap { CarLivery.Prepared(scene:scene,atlas:atlas,image:$0) }
+                print("livery \(content.car.name): \(atlas) "+(prepared?.report ?? "cannot be painted"))
+                exit(0)
+            }
+            let started=ProcessInfo.processInfo.systemUptime
             let resources=try SessionRenderResources(
                 device:renderer.device,scenes:content.renderScenes,
                 road:content.simulation.road.geometry,pits:content.simulation.road.pits,terrain:TerrainParameters(),
-                materials:ModernDrivingRenderer.materialsDirectory(beside:track))
+                materials:ModernDrivingRenderer.materialsDirectory(beside:track),
+                liveries:designs.map { SessionRenderResources.Livery(body:SessionRenderResources.bodyResource,design:$0) })
+            if !designs.isEmpty { print(String(format:"resources with %d liveries in %.2f s",designs.count,ProcessInfo.processInfo.systemUptime-started)) }
             renderer.dressSky(from:resources.materials,directory:ModernDrivingRenderer.materialsDirectory(beside:track),track:content.track.name)
             // With `--overcast`: the sky under full cloud (the lighting stays the clear day's).
             if arguments.contains("--overcast") { renderer.overcast=1 }
@@ -101,7 +121,37 @@ import TORCSTrackMesh
                     print("chase camera eye=\(scene.eye) target=\(scene.target) fov=\(scene.fieldOfView) clip=\(scene.clippingRange) -> near=\(camera.near) far=\(camera.far)")
                 }
             }
-            let instances=resources.staticInstances()+ModernDrivingRenderer.vehicleInstances(pose,drawsDriver:true,drawsCar:true,castsShadow:true)
+            var one=ModernDrivingRenderer.vehicleInstances(pose,drawsDriver:true,drawsCar:true,castsShadow:true)
+            if dressed != nil,let body=resources.liveryResources.first { one[0].resource=body }
+            var instances=resources.staticInstances()+one
+            // What `--orbit` looks at: the car, wherever it was put.
+            var subject=centre,heading=forward
+            // The field stands on the grid behind the first car, which is
+            // moved to pole with the rest.
+            if fieldSize>1 {
+                let geometry=content.simulation.road.geometry
+                let yaw=content.simulation.visualSnapshot.body.orientation.z
+                func ground(_ at: SIMD3<Float>) -> Float { (try? geometry.height(at:SIMD2(at.x,at.y),startingAt:0)) ?? at.z }
+                instances=resources.staticInstances()
+                for index in 0..<fieldSize {
+                    let slot=content.gridSlots[index]
+                    let turn=simd_float4x4(simd_quatf(angle:slot.yaw-yaw,axis:SIMD3(0,0,1)))
+                    var back=matrix_identity_float4x4,to=matrix_identity_float4x4
+                    back.columns.3=SIMD4(-centre.x,-centre.y,-centre.z,1)
+                    to.columns.3=SIMD4(slot.world.x,slot.world.y,centre.z+ground(slot.world)-ground(centre),1)
+                    let move=to*turn*back
+                    if index==0 {
+                        subject=SIMD3(to.columns.3.x,to.columns.3.y,to.columns.3.z)
+                        let h=turn*SIMD4(forward,0);heading=SIMD3(h.x,h.y,h.z)
+                    }
+                    for (part,instance) in one.enumerated() {
+                        var placed=instance
+                        placed.transform=move*instance.transform
+                        if part==0,index>0,resources.liveryResources.indices.contains(index-1) { placed.resource=resources.liveryResources[index-1] }
+                        instances.append(placed)
+                    }
+                }
+            }
             renderer.resetsHistoryPerRender=false
             var frames: [Double]=[],passes: [String:[Double]]=[:],order: [String]=[]
             // With `--animate` time runs as it does in the window, so anything
@@ -181,6 +231,22 @@ import TORCSTrackMesh
                         ? RenderCamera(eye:middle+front*from+along*aside+SIMD3(0,0,1.7),target:middle+front*(from+20)+SIMD3(0,0,1.0),verticalFieldOfView:camera.verticalFieldOfView,near:0.3,far:camera.far)
                         : RenderCamera(eye:middle+front*from+along*aside+SIMD3(0,0,1.7),target:middle-front*2+SIMD3(0,0,1.5),verticalFieldOfView:camera.verticalFieldOfView,near:0.3,far:camera.far)]
                 } else { print("no garage \(n): the circuit has \(garages.count)") }
+            }
+            // With `--orbit DEGREES[,DEGREES…]` the views are of the car
+            // itself, from that far round it (0 from behind, 90 from its
+            // left, 180 from in front), `--orbit-distance METRES` away (five
+            // if not given) and `--orbit-height METRES` up (1.2).
+            if let list=arguments.firstIndex(of:"--orbit").flatMap({ $0+1<arguments.count ? arguments[$0+1]:nil }) {
+                func number(_ flag: String,_ fallback: Float) -> Float { arguments.firstIndex(of:flag).flatMap { $0+1<arguments.count ? Float(arguments[$0+1]):nil } ?? fallback }
+                let distance=number("--orbit-distance",5),lift=number("--orbit-height",1.2)
+                let left=simd_normalize(simd_cross(SIMD3<Float>(0,0,1),heading))
+                // `--orbit-back METRES`: about a point that far behind the car, to take in a field.
+                let about=subject-heading*number("--orbit-back",0)
+                views=list.split(separator:",").compactMap { Float($0) }.map { degrees in
+                    let a=degrees * .pi/180
+                    let out = -heading*cos(a)+left*sin(a)
+                    return RenderCamera(eye:about+out*distance+SIMD3(0,0,lift),target:about+SIMD3(0,0,0.25),verticalFieldOfView:30 * .pi/180,near:0.2,far:camera.far)
+                }
             }
             let perView=18
             let speed=arguments.firstIndex(of:"--speed").flatMap { $0+1<arguments.count ? Float(arguments[$0+1]):nil } ?? 0

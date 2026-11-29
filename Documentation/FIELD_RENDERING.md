@@ -54,10 +54,10 @@ shadowing the road.
 
 ## Boundaries
 
-- **No per-car visual identity.** `RenderInstance` carries no colour or material
-  override, and the session ships one car model, so every car appears in the same
-  livery. Telling them apart needs either per-car resources or a per-instance
-  tint in the shaders; neither is done here.
+- **No per-car visual identity** in this increment: `RenderInstance` carries no
+  colour or material override. Since then a field mixes models and every entrant
+  has a livery, drawn as a body resource of its own; see *Liveries* in
+  [the game shell](GAME_SHELL.md).
 - Particle and skid sources are supplied by the caller, so a field emits only for
   the cars the caller asks for. The diagnostic asks for none.
 - The cross-process image comparison is not bit-stable for this renderer: the

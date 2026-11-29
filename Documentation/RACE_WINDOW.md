@@ -70,8 +70,8 @@ board are the HUD — described in GAME_SHELL.md.
   headlessly, so the HUD and setup sheet are verified by compiling and by the
   frame they consume, not by a screenshot. The data path behind them is captured
   and inspected; the SwiftUI presentation of it is not.
-- **No per-car livery.** Every car wears the same one, as recorded in
-  [field rendering](FIELD_RENDERING.md).
+- **No per-car livery** in this increment. Each entrant now has one: see
+  *Liveries* in [the game shell](GAME_SHELL.md).
 - **Telemetry capture stays practice and qualifying only**, and the button is
   disabled in a race. The race telemetry stream is the headless diagnostic in
   [race runtime](RACE_RUNTIME.md).

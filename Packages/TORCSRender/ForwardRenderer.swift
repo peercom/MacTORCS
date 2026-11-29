@@ -70,6 +70,24 @@ public final class SceneResources {
     /// Number of drawable batches, for diagnostics and budget reporting.
     public var batchCount: Int { batches.count }
 
+    /// The same scene with one picture changed for another: a car in
+    /// another livery. The geometry is shared, not copied.
+    public init(_ other: SceneResources, replacing original: MTLTexture, with replacement: MTLTexture) {
+        batches = other.batches.map { batch in
+            guard batch.albedo === original else { return batch }
+            return Batch(vertices: batch.vertices, indices: batch.indices, indexCount: batch.indexCount, draw: batch.draw,
+                         needsAlphaTest: batch.needsAlphaTest, structure: batch.structure, wear: batch.wear,
+                         culls: batch.culls, isDriver: batch.isDriver, blends: batch.blends, isDeferred: batch.isDeferred,
+                         albedo: replacement, worldCentre: batch.worldCentre, worldRadius: batch.worldRadius,
+                         mirrored: batch.mirrored, detailRange: batch.detailRange, castsShadow: batch.castsShadow,
+                         prepass: batch.prepass)
+        }
+        minimum = other.minimum
+        maximum = other.maximum
+        texturedBatches = other.texturedBatches
+        structuredBatches = other.structuredBatches
+    }
+
     /// - Parameter resolveTexture: maps a batch's base-texture name and cutout
     ///   flag to an uploaded texture, or nil when the reference cannot be
     ///   satisfied. Injected rather than fixed so the same builder serves both

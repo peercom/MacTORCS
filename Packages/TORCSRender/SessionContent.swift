@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import CryptoKit
 import Foundation
 import Metal
 import simd
@@ -22,6 +23,17 @@ public final class SessionRenderResources {
     public let resources: [SceneResources]
     public let textures: TextureStore
     public private(set) var terrainResource: Int?
+    /// The body each requested livery is drawn with: a resource of its own,
+    /// or the model's as it was painted where one could not be made.
+    public private(set) var liveryResources: [Int] = []
+
+    /// A car model's body, to be drawn in a driver's own colours.
+    public struct Livery: Sendable {
+        /// The model's body, as an index into the scenes.
+        public var body: Int
+        public var design: CarLivery.Design
+        public init(body: Int, design: CarLivery.Design) { self.body = body; self.design = design }
+    }
     public let trackBounds: (minimum: SIMD3<Float>, maximum: SIMD3<Float>)
 
     public static let bodyResource = 0
@@ -39,9 +51,12 @@ public final class SessionRenderResources {
     ///     output). Nil keeps the original artwork everywhere.
     ///   - generateRoad: replace the baked trackgen surfaces with ones built
     ///     from the segment model. Requires `road`.
+    ///   - liveries: bodies to draw in other paintwork than their model's
+    ///     own (`CarLivery`); `liveryResources` says where each went.
     public init(device: MTLDevice, scenes: [LoadedScene],
                 road: TrackGeometry? = nil, pits: TrackPits? = nil, terrain: TerrainParameters? = nil,
-                materials materialDirectory: URL? = nil, generateRoad: Bool = true) throws {
+                materials materialDirectory: URL? = nil, generateRoad: Bool = true,
+                liveries: [Livery] = []) throws {
         // Generated atlases (grass cards) live beside the materials and are
         // resolved by name; baked artwork comes from the compiled packages.
         let store = TextureStore(device: device, roots: materialDirectory.map { [$0] } ?? [])
@@ -50,6 +65,8 @@ public final class SessionRenderResources {
         self.materials = library
 
         var built: [SceneResources] = []
+        // The bodies that will be painted again, as they were flattened.
+        var bodies: [Int: RenderScene] = [:]
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         for (index, loaded) in scenes.enumerated() {
             // Everything but the scenery package is car: body, wheels, brakes.
@@ -83,6 +100,7 @@ public final class SessionRenderResources {
             built.append(try SceneResources(device: device, scene: flattened, textures: store,
                                             compiled: loaded.textures, materials: library,
                                             materialDirectory: materialDirectory))
+            if liveries.contains(where: { $0.body == index }) { bodies[index] = flattened }
             low = simd_min(low, flattened.minimum)
             high = simd_max(high, flattened.maximum)
         }
@@ -112,6 +130,33 @@ public final class SessionRenderResources {
                 built.append(try SceneResources(device: device, scene: scene, textures: store, compiled: painted,
                                                 materials: library, materialDirectory: materialDirectory))
             }
+        }
+        // Each livery is its model's body again with another picture: the
+        // geometry shared, the picture made once and kept.
+        var prepared: [Int: CarLivery.Prepared?] = [:]
+        var made: [String: Int] = [:]
+        for livery in liveries {
+            guard let scene = bodies[livery.body], let atlas = CarLivery.atlas(of: scene),
+                  let compiled = scenes[livery.body].textures[atlas], let image = compiled.pyramid.levels.first,
+                  let original = store.albedo(compiled: compiled, key: atlas, isCutout: false) else {
+                liveryResources.append(livery.body)
+                continue
+            }
+            let key = "\(atlas)#\(livery.body)#\(livery.design.signature)"
+            if let index = made[key] { liveryResources.append(index); continue }
+            let hash = Array(SHA256.hash(data: Data("livery \(compiled.sourceSHA256) \(livery.design.signature)".utf8)))
+            // `TORCS_LIVERY_FRESH`: paint it again, whatever is kept.
+            let painted = store.albedo(key: key, hash: hash,
+                                       keeps: ProcessInfo.processInfo.environment["TORCS_LIVERY_FRESH"] == nil) {
+                if prepared[livery.body] == nil {
+                    prepared[livery.body] = .some(CarLivery.Prepared(scene: scene, atlas: atlas, image: image))
+                }
+                return prepared[livery.body]??.paint(livery.design)
+            }
+            guard let painted else { liveryResources.append(livery.body); continue }
+            made[key] = built.count
+            liveryResources.append(built.count)
+            built.append(SceneResources(built[livery.body], replacing: original, with: painted))
         }
         resources = built
     }

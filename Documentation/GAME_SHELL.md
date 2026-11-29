@@ -501,6 +501,85 @@ models took 2.8 s where it took 2.6.
 `--frame-cost` takes `--view NAME` for any of the game's cameras (`driver`
 is the seat) and writes that view with `--dump`.
 
+### Liveries: every driver's own paint
+
+A car model has one painted picture, so a field of one model was that many
+copies of one car: six blue cars with `www.torcs.org` down their sides. Now
+every entrant but the player races in a livery of their own: a body colour,
+a second colour laid in one of six patterns (stripes over the car, a sill,
+a sweep, a nose, a hoop, a belt), fine lines of a third, and a race number
+in a white disc on each door and on the bonnet (`CarLivery`). A driver is
+the same colours and the same number in every race and on every model:
+fourteen sets of colours, then the same again in other patterns, eighty
+designs before one repeats. The player's car is as its model was painted.
+
+A livery is a second picture made from the model's own, and it is made on
+the car, not on the picture:
+
+- **Where each texel is.** The body's triangles are drawn into the
+  picture's own space, and every texel bodywork is drawn with is given its
+  place on the car and the way it faces (`CarLivery.canvas`). A stripe is
+  then a band of the car's width, a number a disc at the middle of a door,
+  whatever the picture's layout: no car needs anything said about it. What
+  another part is drawn with, a lamp's lens or the glass, is left alone.
+- **What is paint.** The commonest colours of those texels, any that
+  covers a twenty-fifth of them (`paints`). A coloured paint is known by
+  its hue in light and in shade, so a picture with its shading painted in
+  (the classics) keeps it under the new colour; a white or grey one only
+  near its own tone, or every grille would be bodywork. Black is counted
+  last: five models draw their floors and arches with black stretched over
+  half the picture, and were first read as black cars and left unpainted.
+- **What was stuck on it.** Lettering, numbers, flames and marbling are
+  white or coloured and are not paint: they are painted over, with the
+  dark line round a white figure and the black figure in a white disc
+  (`stickers`). The car's own dark and grey things stay, the lines between
+  its panels and its vents, and so does anything on its nose or tail,
+  where lamps are painted. Where two paints met, the texels between are
+  neither, and each edge of the old design was a line on the new: a texel
+  with plenty of two paints about it is paint.
+- **The picture.** Read once per model at its own size, painted per
+  driver at 1024 texels at least (`enlargement`): a number on a car whose
+  picture is 256 across was a smudge. Past each island's edge the picture
+  is given the edge's colour, because the smaller copies a distant car is
+  drawn with mix in what lies there, and that was the old paint.
+- **Three that keep their stickers.** The rally cars' pictures are
+  photographs 256 across, more sticker than paint; with the stickers off
+  they were patches. Their commonest paint is changed for the driver's
+  colour and the rest is left (`Reading.busy`).
+
+Each livery is one more body in the renderer with the geometry shared and
+the picture its own (`SessionRenderResources.liveries`), block-compressed
+and kept in the texture cache under the model's picture and the design, so
+it is made once.
+
+Two parts were misread by their names and are put right, since the baker
+goes by them: `BODYCOCKPIT`, the whole middle of TRB1 No. 3, was cabin
+trim, matt and unpainted; and every `WIPER` was a window.
+
+Cost: nothing in the frame. Eight cars on the grid of CG Speedway drew in
+10.2 ms with liveries and without (`--plain`), and in the same 535 draws:
+bodies were never drawn together. Loading takes a second more the first
+time a field of eight meets (seven pictures made and compressed) and 0.3 s
+after that. A livery is 0.7 MB on the card, 2.7 MB for the 155 DTM. In
+the window a race of six cars of four models, five of them in liveries
+(`--autoplay` now says how many), held 60 fps and started in 3.6 s the
+first time and 2.7 s after.
+
+Not done: the player cannot choose colours. A black number painted
+straight on the paint stays (TRB1 No. 7's 31), being no different from a
+vent; so does lettering on a nose or tail. The classics and the rally cars
+draw both sides from one picture, where a number would read backwards on
+one of them, and have none on their doors. The liveries are not in the
+menus or the standings, and the pit crews' colours are not their drivers'.
+Every paint has the same gloss.
+
+`--frame-cost` has more switches: `--orbit DEGREES[,…]` looks at the car
+from round it (`--orbit-distance`, `--orbit-height`, `--orbit-back`),
+`--field N` stands N cars on the grid in their liveries, `--livery N`
+puts the one car in entrant N's, `--plain` leaves them all as painted, and
+`--livery-report` says what the baker made of the car. `TORCS_LIVERY_FRESH`
+in the environment paints again whatever is kept.
+
 ### Advertising: boards, banners and painted walls
 
 The advertisements are the circuits' own artwork and stay so. Three things
@@ -850,7 +929,8 @@ cars of any class instead) and *Any car*. A field holds up to four models.
   entrant for its name and model. (Before this, a qualifying-order grid
   labelled the standings by slot.)
 - Opponents have names (an invented roster), shown in the standings, the
-  results and the championship table.
+  results and the championship table, and each their own colours and
+  number on the car (see *Liveries*).
 
 ## Modes
 
